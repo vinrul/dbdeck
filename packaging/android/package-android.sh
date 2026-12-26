@@ -65,6 +65,11 @@ fi
 
 # 2. Load keystore.properties if env vars are not already set
 KEYSTORE_PROPS="${SCRIPT_DIR}/keystore.properties"
+if [[ ! -f "${KEYSTORE_PROPS}" && -f "${APP_DIR}/android/keystore.properties" ]]; then
+  KEYSTORE_PROPS="${APP_DIR}/android/keystore.properties"
+elif [[ ! -f "${KEYSTORE_PROPS}" && -f "${APP_DIR}/android/key.properties" ]]; then
+  KEYSTORE_PROPS="${APP_DIR}/android/key.properties"
+fi
 if [[ -f "${KEYSTORE_PROPS}" ]]; then
   [[ -z "${DBDECK_ANDROID_KEYSTORE_PATH:-}" ]] && export DBDECK_ANDROID_KEYSTORE_PATH="$(read_prop "${KEYSTORE_PROPS}" "storeFile")"
   [[ -z "${DBDECK_ANDROID_KEYSTORE_PASSWORD:-}" ]] && export DBDECK_ANDROID_KEYSTORE_PASSWORD="$(read_prop "${KEYSTORE_PROPS}" "storePassword")"
@@ -72,9 +77,10 @@ if [[ -f "${KEYSTORE_PROPS}" ]]; then
   [[ -z "${DBDECK_ANDROID_KEY_PASSWORD:-}" ]] && export DBDECK_ANDROID_KEY_PASSWORD="$(read_prop "${KEYSTORE_PROPS}" "keyPassword")"
 fi
 
-# Prioritize JAVA_HOME (JDK 17/21)
+# Prioritize JAVA_HOME (JDK 17/21) and pin Flutter's jdk-dir so Android Studio JBR 25+ doesn't break Gradle 8.x
 if [[ -n "${JAVA_HOME:-}" && -d "${JAVA_HOME}/bin" ]]; then
   export PATH="${JAVA_HOME}/bin:${PATH}"
+  flutter config --jdk-dir="${JAVA_HOME}" >/dev/null 2>&1 || true
 fi
 
 echo "============================================================"

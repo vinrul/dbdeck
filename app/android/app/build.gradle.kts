@@ -11,6 +11,7 @@ plugins {
 val keystoreProps = Properties()
 val keystorePropCandidates = listOf(
     rootProject.file("../../packaging/android/keystore.properties"),
+    rootProject.file("keystore.properties"),
     rootProject.file("key.properties"),
 )
 val loadedKeystorePropsFile = keystorePropCandidates.firstOrNull { it.exists() }

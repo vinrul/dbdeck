@@ -69,11 +69,38 @@ if "%VERSION%"=="" (
 )
 if "%VERSION%"=="" set "VERSION=0.1.0"
 
-REM Prioritize JAVA_HOME (JDK 17 / JDK 21) ahead of system PATH
+REM Resolve a Gradle 8.x compatible JDK (JDK 17 or JDK 21 â€” Gradle 8.10.2 fails on JDK 25+)
+set "RESOLVED_JDK="
 if defined JAVA_HOME (
     if exist "%JAVA_HOME%\bin\java.exe" (
-        set "PATH=%JAVA_HOME%\bin;%PATH%"
+        "%JAVA_HOME%\bin\java.exe" -version 2>&1 | findstr /R "\"17\. \"21\." >nul
+        if not errorlevel 1 set "RESOLVED_JDK=%JAVA_HOME%"
     )
+)
+if not defined RESOLVED_JDK (
+    for %%D in (
+        "C:\Program Files\Java\jdk-21"
+        "C:\Program Files\Java\jdk-17"
+        "C:\Program Files\Eclipse Adoptium\jdk-21*"
+        "C:\Program Files\Eclipse Adoptium\jdk-17*"
+        "C:\Program Files\Microsoft\jdk-21*"
+        "C:\Program Files\Microsoft\jdk-17*"
+    ) do (
+        if not defined RESOLVED_JDK (
+            for /d %%P in (%%D) do (
+                if not defined RESOLVED_JDK if exist "%%~fP\bin\java.exe" set "RESOLVED_JDK=%%~fP"
+            )
+            if not defined RESOLVED_JDK if exist "%%~fD\bin\java.exe" set "RESOLVED_JDK=%%~fD"
+        )
+    )
+)
+if defined RESOLVED_JDK (
+    set "JAVA_HOME=%RESOLVED_JDK%"
+    set "PATH=%RESOLVED_JDK%\bin;%PATH%"
+    echo Using Gradle-compatible JDK: %RESOLVED_JDK%
+) else (
+    echo WARNING: Could not find JDK 17 or JDK 21. Gradle 8.10.2 does not support JDK 25+.
+    echo          Please install JDK 21 and set JAVA_HOME to it.
 )
 
 REM Load packaging\android\local.properties (sdk.dir & ndk.version)
@@ -99,8 +126,10 @@ if defined ANDROID_HOME if defined DBDECK_ANDROID_NDK_VERSION (
     )
 )
 
-REM Load packaging\android\keystore.properties unless env vars already provided
+REM Load keystore.properties from packaging\android\ or app\android\ unless env vars already provided
 set "KEYSTORE_PROPS=%SCRIPT_DIR%keystore.properties"
+if not exist "%KEYSTORE_PROPS%" set "KEYSTORE_PROPS=%APP_DIR%\android\keystore.properties"
+if not exist "%KEYSTORE_PROPS%" set "KEYSTORE_PROPS=%APP_DIR%\android\key.properties"
 if exist "%KEYSTORE_PROPS%" (
     for /f "usebackq tokens=1,* delims==" %%A in ("%KEYSTORE_PROPS%") do (
         set "K=%%A"
@@ -164,6 +193,9 @@ if "%SKIP_RUST%"=="0" (
 REM 2. Build Flutter Release APK or AppBundle (AAB)
 if "%SKIP_FLUTTER%"=="0" (
     echo [2/3] Building Flutter Android Release ^(%FORMAT%^)...
+    if defined RESOLVED_JDK (
+        call flutter config --jdk-dir="%RESOLVED_JDK%" >nul
+    )
     pushd "%APP_DIR%"
     call flutter pub get
     if errorlevel 1 (
