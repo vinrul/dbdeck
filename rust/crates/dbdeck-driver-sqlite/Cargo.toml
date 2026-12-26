@@ -1,0 +1,12 @@
+[package]
+name = "dbdeck-driver-sqlite"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+dbdeck-core.workspace = true
+dbdeck-sql.workspace = true
+rusqlite = { version = "0.38", features = ["bundled"] }
+tokio.workspace = true

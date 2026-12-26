@@ -1,0 +1,41 @@
+# Rust
+/target
+**/*.rs.bk
+Cargo.lock
+
+# Packaging & Distribution outputs
+/dist
+app/dbdeck_ffi.dll
+app/android/app/src/main/jniLibs/
+app/ios/Frameworks/
+
+# Local secrets & signing configs (NEVER commit)
+packaging/android/local.properties
+packaging/android/keystore.properties
+app/android/key.properties
+**/*.jks
+**/*.keystore
+packaging/ios/*.p8
+packaging/ios/*.mobileprovision
+packaging/ios/ExportOptions.plist
+
+# Flutter / Dart
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/.packages
+app/build/
+app/.pub-cache/
+app/windows/flutter/ephemeral/
+app/linux/flutter/ephemeral/
+app/macos/Flutter/ephemeral/
+app/ios/Flutter/ephemeral/
+app/android/.gradle/
+app/android/local.properties
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.iml

@@ -1,0 +1,194 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:dbdeck/src/core/services/rust_frb_backend.dart';
+import 'package:dbdeck/src/features/workspace/models/workspace_models.dart';
+
+void main() {
+  test(
+    'Real Rust FFI end-to-end: demo SQLite, query, safety analyzer, and transaction rollback',
+    () async {
+      final hasNativeLib =
+          File('dbdeck_ffi.dll').existsSync() ||
+          File('../target/debug/dbdeck_ffi.dll').existsSync() ||
+          File('../target/release/dbdeck_ffi.dll').existsSync();
+      if (!Platform.isWindows || !hasNativeLib) {
+        return;
+      }
+
+      final backend = RustFrbBackend();
+      await backend.initialize();
+
+      // Verify sync SQL safety analyzer over FFI
+      final danger = backend.analyzeQuerySafety(
+        sql: 'DELETE FROM orders;',
+        engine: DbEngineKind.sqlite,
+      );
+      expect(danger.isDestructive, isTrue);
+
+      // Connect to real Rust SQLite demo workspace
+      final session = await backend.connectDemoSqlite();
+      expect(session.engine, DbEngineKind.sqlite);
+      expect(session.supportsTransactions, isTrue);
+
+      final tree = await backend.listSchemaTree(session.sessionId);
+      expect(tree, isNotEmpty);
+      expect(tree.first.children.length, greaterThanOrEqualTo(4));
+
+      // Verify real Rust FFI table introspection (FKs, constraints, triggers, capabilities)
+      expect(session.supportsForeignKeys, isTrue);
+      expect(session.supportsTriggers, isTrue);
+      expect(session.supportsPartitions, isFalse);
+      final ordersDetails = await backend.describeTable(
+        sessionId: session.sessionId,
+        schema: 'main',
+        table: 'orders',
+      );
+      expect(ordersDetails.foreignKeys, isNotEmpty);
+      expect(ordersDetails.constraints, isNotEmpty);
+      expect(
+        ordersDetails.triggers.any((t) => t.name == 'trg_orders_non_negative'),
+        isTrue,
+      );
+
+      // Begin transaction -> insert -> rollback -> verify unchanged
+      final txStart = await backend.beginTransaction(
+        sessionId: session.sessionId,
+      );
+      expect(txStart.active, isTrue);
+
+      await backend.executeQuery(
+        sessionId: session.sessionId,
+        sql:
+            "INSERT INTO workspaces (slug, name, plan) VALUES ('ffi-temp', 'FFI Temp', 'pro')",
+      );
+
+      final txEnd = await backend.rollbackTransaction(session.sessionId);
+      expect(txEnd.active, isFalse);
+
+      final verify = await backend.executeQuery(
+        sessionId: session.sessionId,
+        sql: "SELECT COUNT(*) FROM workspaces WHERE slug = 'ffi-temp'",
+      );
+      expect(verify.isTabular, isTrue);
+      expect(verify.rows.first.first.displayText, '0');
+
+      await backend.disconnectSession(session.sessionId);
+
+      // Verify AccessMode.readWrite allows DML but blocks DDL over real Rust FFI
+      final rwSession = await backend.connectDatabase(
+        const ConnectionProfile(
+          id: 'ffi_rw_sqlite',
+          name: 'RW Memory SQLite',
+          engine: DbEngineKind.sqlite,
+          filePath: ':memory:',
+          accessMode: DbAccessMode.readWrite,
+        ),
+      );
+      expect(rwSession.accessMode, DbAccessMode.readWrite);
+      await expectLater(
+        backend.executeQuery(
+          sessionId: rwSession.sessionId,
+          sql: 'CREATE TABLE forbidden (id INTEGER)',
+        ),
+        throwsA(anything),
+      );
+
+      // Live switch from ReadWrite -> Full over real Rust FFI -> DDL now succeeds!
+      final elevated = await backend.setSessionAccessMode(
+        sessionId: rwSession.sessionId,
+        mode: DbAccessMode.full,
+      );
+      expect(elevated, DbAccessMode.full);
+      await backend.executeQuery(
+        sessionId: rwSession.sessionId,
+        sql: 'CREATE TABLE allowed_after_switch (id INTEGER)',
+      );
+
+      // Live switch back to Read -> INSERT now blocked!
+      final downgraded = await backend.setSessionAccessMode(
+        sessionId: rwSession.sessionId,
+        mode: DbAccessMode.read,
+      );
+      expect(downgraded, DbAccessMode.read);
+      await expectLater(
+        backend.executeQuery(
+          sessionId: rwSession.sessionId,
+          sql: 'INSERT INTO allowed_after_switch VALUES (1)',
+        ),
+        throwsA(anything),
+      );
+
+      // Full-mode DDL + staged commit + queryTablePage over real Rust FFI
+      await backend.setSessionAccessMode(
+        sessionId: rwSession.sessionId,
+        mode: DbAccessMode.full,
+      );
+      await backend.createTable(
+        sessionId: rwSession.sessionId,
+        table: 'items',
+        columns: const [
+          ColumnDefModel(
+            name: 'id',
+            dataType: 'INTEGER',
+            nullable: false,
+            isPrimaryKey: true,
+            autoIncrement: true,
+          ),
+          ColumnDefModel(
+            name: 'uid',
+            dataType: 'TEXT',
+            nullable: false,
+            autoUuid: true,
+          ),
+          ColumnDefModel(name: 'title', dataType: 'TEXT', nullable: false),
+        ],
+      );
+      await backend.addColumn(
+        sessionId: rwSession.sessionId,
+        table: 'items',
+        column: const ColumnDefModel(name: 'price', dataType: 'INTEGER'),
+      );
+      // Omit `id` and `uid` so SQLite auto-generates Auto Increment + UUID v4!
+      await backend.applyStagedChanges(
+        sessionId: rwSession.sessionId,
+        table: 'items',
+        inserts: const [
+          [
+            ColumnValueEntry(column: 'title', value: 'Keyboard'),
+            ColumnValueEntry(column: 'price', value: '150'),
+          ],
+          [
+            ColumnValueEntry(column: 'title', value: 'Tablet'),
+            ColumnValueEntry(column: 'price', value: '900'),
+          ],
+        ],
+        updates: const [],
+        deletes: const [],
+      );
+      final page = await backend.queryTablePage(
+        sessionId: rwSession.sessionId,
+        table: 'items',
+        limit: 1,
+        offset: 0,
+        sort: const TableSortModel(column: 'price', ascending: false),
+      );
+      expect(page.totalRows, 2);
+      expect(page.result.rows.first[0].displayText, '2');
+      expect(page.result.rows.first[1].displayText.length, 36);
+      expect(page.result.rows.first[2].displayText, 'Tablet');
+
+      await backend.truncateTable(
+        sessionId: rwSession.sessionId,
+        table: 'items',
+      );
+      await backend.dropTable(
+        sessionId: rwSession.sessionId,
+        table: 'items',
+      );
+
+      await backend.disconnectSession(rwSession.sessionId);
+    },
+  );
+}

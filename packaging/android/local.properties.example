@@ -1,0 +1,10 @@
+# Copy this file to `packaging/android/local.properties` (ignored by Git).
+# Specifies local Android SDK & NDK paths for `package-android.bat` / `package-android.sh`.
+
+# Windows example (escape `:` and `\` per Java .properties format):
+# sdk.dir=C\:\\Users\\YOUR_USER\\AppData\\Local\\Android\\Sdk
+# ndk.version=27.0.12077973
+
+# macOS / Linux example:
+# sdk.dir=/Users/YOUR_USER/Library/Android/sdk
+# ndk.version=27.0.12077973

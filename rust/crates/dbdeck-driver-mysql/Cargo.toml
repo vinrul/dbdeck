@@ -1,0 +1,12 @@
+[package]
+name = "dbdeck-driver-mysql"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+dbdeck-core.workspace = true
+dbdeck-sql.workspace = true
+mysql_async = { version = "0.37", default-features = false, features = ["default-rustls-ring"] }
+tokio.workspace = true

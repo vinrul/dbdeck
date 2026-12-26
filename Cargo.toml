@@ -1,0 +1,44 @@
+[workspace]
+resolver = "2"
+members = [
+    "rust/crates/dbdeck-core",
+    "rust/crates/dbdeck-sql",
+    "rust/crates/dbdeck-tunnel-ssh",
+    "rust/crates/dbdeck-driver-sqlite",
+    "rust/crates/dbdeck-driver-duckdb",
+    "rust/crates/dbdeck-driver-postgres",
+    "rust/crates/dbdeck-driver-mysql",
+    "rust/crates/dbdeck-driver-mongodb",
+    "rust/crates/dbdeck-driver-redis",
+    "rust/crates/dbdeck-engine",
+    "rust/crates/dbdeck-ffi",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["DBDeck Contributors"]
+
+[workspace.dependencies]
+async-trait = "0.1"
+chrono = { version = "0.4", features = ["serde"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# Internal workspace crates
+dbdeck-core = { path = "rust/crates/dbdeck-core" }
+dbdeck-sql = { path = "rust/crates/dbdeck-sql" }
+dbdeck-tunnel-ssh = { path = "rust/crates/dbdeck-tunnel-ssh" }
+dbdeck-driver-sqlite = { path = "rust/crates/dbdeck-driver-sqlite" }
+dbdeck-driver-duckdb = { path = "rust/crates/dbdeck-driver-duckdb" }
+dbdeck-driver-postgres = { path = "rust/crates/dbdeck-driver-postgres" }
+dbdeck-driver-mysql = { path = "rust/crates/dbdeck-driver-mysql" }
+dbdeck-driver-mongodb = { path = "rust/crates/dbdeck-driver-mongodb" }
+dbdeck-driver-redis = { path = "rust/crates/dbdeck-driver-redis" }
+dbdeck-engine = { path = "rust/crates/dbdeck-engine" }

@@ -1,0 +1,13 @@
+[package]
+name = "dbdeck-driver-redis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+dbdeck-core.workspace = true
+dbdeck-sql.workspace = true
+redis = { version = "0.29", features = ["tokio-comp", "tokio-rustls-comp", "tls-rustls-webpki-roots"] }
+serde_json.workspace = true
+tokio.workspace = true

@@ -1,0 +1,6 @@
+rust_input: crate::api
+rust_root: rust/crates/dbdeck-ffi/
+dart_output: app/lib/src/rust
+c_output: app/ios/Runner/frb_generated.h
+full_dep: false
+stop_on_error: true

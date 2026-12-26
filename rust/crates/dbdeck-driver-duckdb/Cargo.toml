@@ -1,0 +1,13 @@
+[package]
+name = "dbdeck-driver-duckdb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+dbdeck-core.workspace = true
+dbdeck-sql.workspace = true
+duckdb = { version = "1.2", features = ["bundled"] }
+tokio.workspace = true

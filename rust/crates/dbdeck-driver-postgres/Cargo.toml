@@ -1,0 +1,16 @@
+[package]
+name = "dbdeck-driver-postgres"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+dbdeck-core.workspace = true
+dbdeck-sql.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio.workspace = true
+tokio-postgres = "0.7"
+tokio-postgres-rustls = { version = "0.14", features = ["ring", "webpki-roots"] }
+tracing.workspace = true
+webpki-roots = "1.0"

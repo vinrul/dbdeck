@@ -1,0 +1,19 @@
+[package]
+name = "dbdeck_ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+dbdeck-core.workspace = true
+dbdeck-engine.workspace = true
+dbdeck-sql.workspace = true
+flutter_rust_bridge = "=2.12.0"
+tokio.workspace = true
+uuid.workspace = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
