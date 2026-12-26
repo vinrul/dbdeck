@@ -13,6 +13,9 @@ app/ios/Frameworks/
 packaging/android/local.properties
 packaging/android/keystore.properties
 app/android/key.properties
+app/android/keystore.properties
+**/keystore.properties
+**/key.properties
 **/*.jks
 **/*.keystore
 packaging/ios/*.p8
