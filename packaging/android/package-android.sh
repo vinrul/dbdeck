@@ -63,6 +63,27 @@ if [[ -f "${LOCAL_PROPS}" ]]; then
   fi
 fi
 
+# Auto-detect ANDROID_HOME & newest installed NDK if not configured
+if [[ -z "${ANDROID_HOME:-}" && -n "${ANDROID_SDK_ROOT:-}" ]]; then
+  export ANDROID_HOME="${ANDROID_SDK_ROOT}"
+fi
+if [[ -z "${ANDROID_HOME:-}" ]]; then
+  for cand in "${HOME}/Library/Android/sdk" "${HOME}/Android/Sdk"; do
+    if [[ -d "${cand}" ]]; then
+      export ANDROID_HOME="${cand}"
+      export ANDROID_SDK_ROOT="${cand}"
+      break
+    fi
+  done
+fi
+if [[ -z "${ANDROID_NDK_HOME:-}" && -n "${ANDROID_HOME:-}" && -d "${ANDROID_HOME}/ndk" ]]; then
+  LATEST_NDK="$(ls -1 "${ANDROID_HOME}/ndk" | sort -V | tail -n1 || true)"
+  if [[ -n "${LATEST_NDK}" && -d "${ANDROID_HOME}/ndk/${LATEST_NDK}" ]]; then
+    export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/${LATEST_NDK}"
+    export DBDECK_ANDROID_NDK_VERSION="${LATEST_NDK}"
+  fi
+fi
+
 # 2. Load keystore.properties if env vars are not already set
 KEYSTORE_PROPS="${SCRIPT_DIR}/keystore.properties"
 if [[ ! -f "${KEYSTORE_PROPS}" && -f "${APP_DIR}/android/keystore.properties" ]]; then
@@ -98,16 +119,19 @@ ABI_LABEL=""
 case "${ABI}" in
   arm64-v8a|arm64)
     CARGO_NDK_ARGS=(-t arm64-v8a)
+    BUNDLE_ABIS=(arm64-v8a)
     FLUTTER_PLATFORM_ARGS=(--target-platform android-arm64)
     ABI_LABEL="arm64"
     ;;
   x86_64)
     CARGO_NDK_ARGS=(-t x86_64)
+    BUNDLE_ABIS=(x86_64)
     FLUTTER_PLATFORM_ARGS=(--target-platform android-x64)
     ABI_LABEL="x86_64"
     ;;
   universal)
     CARGO_NDK_ARGS=(-t arm64-v8a -t x86_64)
+    BUNDLE_ABIS=(arm64-v8a x86_64)
     FLUTTER_PLATFORM_ARGS=(--target-platform android-arm64,android-x64)
     ABI_LABEL="universal"
     ;;
@@ -130,6 +154,29 @@ if [[ "${SKIP_RUST}" -eq 0 ]]; then
 else
   echo "[1/3] Skipping Rust build (--skip-rust)."
 fi
+
+# 3b. Bundle libc++_shared.so from Android NDK (required by embedded DuckDB C++ in libdbdeck_ffi.so)
+if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
+  echo "Error: ANDROID_NDK_HOME not found. Cannot bundle required libc++_shared.so." >&2
+  exit 1
+fi
+NDK_HOST_DIR="$(ls -1d "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt"/* 2>/dev/null | head -n1 || true)"
+NDK_SYSROOT_LIB="${NDK_HOST_DIR}/sysroot/usr/lib"
+for target_abi in "${BUNDLE_ABIS[@]}"; do
+  case "${target_abi}" in
+    arm64-v8a) triple="aarch64-linux-android" ;;
+    x86_64) triple="x86_64-linux-android" ;;
+    *) triple="" ;;
+  esac
+  src_cpp="${NDK_SYSROOT_LIB}/${triple}/libc++_shared.so"
+  if [[ ! -f "${src_cpp}" ]]; then
+    echo "Error: libc++_shared.so not found at ${src_cpp}" >&2
+    exit 1
+  fi
+  mkdir -p "${JNILIBS_DIR}/${target_abi}"
+  cp -f "${src_cpp}" "${JNILIBS_DIR}/${target_abi}/libc++_shared.so"
+  echo "    Bundled libc++_shared.so (${target_abi})"
+done
 
 # 4. Build Flutter Release APK or AppBundle (AAB)
 if [[ "${SKIP_FLUTTER}" -eq 0 ]]; then

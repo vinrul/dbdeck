@@ -69,7 +69,7 @@ if "%VERSION%"=="" (
 )
 if "%VERSION%"=="" set "VERSION=0.1.0"
 
-REM Resolve a Gradle 8.x compatible JDK (JDK 17 or JDK 21 â€” Gradle 8.10.2 fails on JDK 25+)
+REM Resolve a Gradle 8.x compatible JDK (JDK 17 or JDK 21 Ã¢â‚¬â€ Gradle 8.10.2 fails on JDK 25+)
 set "RESOLVED_JDK="
 if defined JAVA_HOME (
     if exist "%JAVA_HOME%\bin\java.exe" (
@@ -120,11 +120,26 @@ if exist "%LOCAL_PROPS%" (
         )
     )
 )
+if not defined ANDROID_HOME if defined ANDROID_SDK_ROOT set "ANDROID_HOME=%ANDROID_SDK_ROOT%"
+if not defined ANDROID_HOME if exist "%LOCALAPPDATA%\Android\Sdk" (
+    set "ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk"
+    set "ANDROID_SDK_ROOT=%LOCALAPPDATA%\Android\Sdk"
+)
 if defined ANDROID_HOME if defined DBDECK_ANDROID_NDK_VERSION (
     if exist "%ANDROID_HOME%\ndk\%DBDECK_ANDROID_NDK_VERSION%" (
         set "ANDROID_NDK_HOME=%ANDROID_HOME%\ndk\%DBDECK_ANDROID_NDK_VERSION%"
     )
 )
+REM Auto-detect newest installed NDK if ANDROID_NDK_HOME is still unset
+if not defined ANDROID_NDK_HOME if defined ANDROID_HOME if exist "%ANDROID_HOME%\ndk" (
+    for /f "delims=" %%N in ('dir /b /ad /on "%ANDROID_HOME%\ndk"') do (
+        if exist "%ANDROID_HOME%\ndk\%%N\toolchains\llvm\prebuilt\windows-x86_64\sysroot\usr\lib" (
+            set "ANDROID_NDK_HOME=%ANDROID_HOME%\ndk\%%N"
+            set "DBDECK_ANDROID_NDK_VERSION=%%N"
+        )
+    )
+)
+if defined ANDROID_NDK_HOME echo Using Android NDK: %ANDROID_NDK_HOME%
 
 REM Load keystore.properties from packaging\android\ or app\android\ unless env vars already provided
 set "KEYSTORE_PROPS=%SCRIPT_DIR%keystore.properties"
@@ -150,18 +165,22 @@ where flutter >nul 2>nul || (echo Error: flutter not found in PATH & exit /b 1)
 
 if /I "%ABI%"=="arm64-v8a" (
     set "NDK_TARGETS=-t arm64-v8a"
+    set "BUNDLE_ABIS=arm64-v8a"
     set "FLUTTER_TARGET_PLATFORM=android-arm64"
     set "ABI_LABEL=arm64"
 ) else if /I "%ABI%"=="arm64" (
     set "NDK_TARGETS=-t arm64-v8a"
+    set "BUNDLE_ABIS=arm64-v8a"
     set "FLUTTER_TARGET_PLATFORM=android-arm64"
     set "ABI_LABEL=arm64"
 ) else if /I "%ABI%"=="x86_64" (
     set "NDK_TARGETS=-t x86_64"
+    set "BUNDLE_ABIS=x86_64"
     set "FLUTTER_TARGET_PLATFORM=android-x64"
     set "ABI_LABEL=x86_64"
 ) else if /I "%ABI%"=="universal" (
     set "NDK_TARGETS=-t arm64-v8a -t x86_64"
+    set "BUNDLE_ABIS=arm64-v8a x86_64"
     set "FLUTTER_TARGET_PLATFORM=android-arm64,android-x64"
     set "ABI_LABEL=universal"
 ) else (
@@ -188,6 +207,26 @@ if "%SKIP_RUST%"=="0" (
     popd
 ) else (
     echo [1/3] Skipping Rust build ^(--skip-rust^).
+)
+
+REM 1b. Bundle libc++_shared.so from Android NDK (required by embedded DuckDB C++ in libdbdeck_ffi.so)
+if not defined ANDROID_NDK_HOME (
+    echo Error: ANDROID_NDK_HOME not found. Cannot bundle required libc++_shared.so.
+    exit /b 1
+)
+set "NDK_SYSROOT_LIB=%ANDROID_NDK_HOME%\toolchains\llvm\prebuilt\windows-x86_64\sysroot\usr\lib"
+for %%A in (%BUNDLE_ABIS%) do (
+    set "TRIPLE="
+    if /I "%%A"=="arm64-v8a" set "TRIPLE=aarch64-linux-android"
+    if /I "%%A"=="x86_64" set "TRIPLE=x86_64-linux-android"
+    if not exist "%JNILIBS_DIR%\%%A" mkdir "%JNILIBS_DIR%\%%A"
+    if exist "!NDK_SYSROOT_LIB!\!TRIPLE!\libc++_shared.so" (
+        copy /Y "!NDK_SYSROOT_LIB!\!TRIPLE!\libc++_shared.so" "%JNILIBS_DIR%\%%A\libc++_shared.so" >nul
+        echo     Bundled libc++_shared.so ^(%%A^)
+    ) else (
+        echo Error: libc++_shared.so not found at "!NDK_SYSROOT_LIB!\!TRIPLE!\libc++_shared.so"
+        exit /b 1
+    )
 )
 
 REM 2. Build Flutter Release APK or AppBundle (AAB)
