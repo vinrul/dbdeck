@@ -315,10 +315,20 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
       if (widget.onPickNewDbPath != null) {
         pickedPath = await widget.onPickNewDbPath!(suggested);
       } else {
-        pickedPath = await FilePicker.saveFile(
+        final savedUri = await FilePicker.saveFile(
           dialogTitle: 'Create New ${_engine.label} Database File',
           fileName: suggested,
+          bytes: Uint8List(0),
         );
+        if (savedUri != null) {
+          pickedPath = LocalDbStorage.formatPickedUri(savedUri);
+          final placeholder = File(pickedPath);
+          if (placeholder.existsSync() && placeholder.lengthSync() == 0) {
+            try {
+              placeholder.deleteSync();
+            } catch (_) {}
+          }
+        }
       }
       if (pickedPath == null || pickedPath.trim().isEmpty || !mounted) return;
       var normalized = pickedPath.trim();
@@ -355,23 +365,13 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
       if (widget.onPickPrivateKeyFile != null) {
         picked = await widget.onPickPrivateKeyFile!();
       } else {
-        final result = await FilePicker.pickFiles(
+        final file = await FilePicker.pickFile(
           type: FileType.any,
-          withData: true,
           dialogTitle: 'Select SSH Private Key (.pem / id_ed25519 / id_rsa)',
         );
-        if (result != null && result.files.isNotEmpty) {
-          final file = result.files.single;
-          String content;
-          if (file.bytes != null) {
-            content = utf8.decode(file.bytes!, allowMalformed: false);
-          } else if (file.path != null && file.path!.isNotEmpty) {
-            content = await File(file.path!).readAsString();
-          } else {
-            throw const FormatException(
-              'Unable to read selected file contents',
-            );
-          }
+        if (file != null) {
+          final bytes = await file.readAsBytes();
+          final content = utf8.decode(bytes, allowMalformed: false);
           picked = PickedKeyFile(fileName: file.name, content: content);
         }
       }
@@ -414,13 +414,14 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
       if (widget.onPickSqliteFile != null) {
         pickedPath = await widget.onPickSqliteFile!();
       } else {
-        final result = await FilePicker.pickFiles(
+        final file = await FilePicker.pickFile(
           type: FileType.any,
           dialogTitle: 'Select ${_engine.label} Database File',
         );
-        final file = result?.files.single;
-        pickedPath = file?.path;
-        pickedFileName = file?.name;
+        if (file != null) {
+          pickedPath = await LocalDbStorage.materializePickedFile(file);
+          pickedFileName = file.name;
+        }
       }
       if (pickedPath == null || pickedPath.isEmpty || !mounted) return;
 

@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -78,16 +77,16 @@ class _ExportTableDialogState extends State<ExportTableDialog> {
     final ext = _formats.firstWhere((f) => f.$1 == _format).$3;
     final defaultName = '${widget.tableName}_$_format.$ext';
     try {
-      final path = await FilePicker.saveFile(
+      final savedUri = await FilePicker.saveFile(
         dialogTitle: 'Export ${widget.tableName}',
         fileName: defaultName,
         bytes: Uint8List.fromList(utf8.encode(text)),
       );
-      if (path != null && path.isNotEmpty) {
-        // Desktop platforms return a path without writing `bytes`, so write explicitly.
-        if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
-          await File(path).writeAsString(text);
-        }
+      if (savedUri != null) {
+        final path =
+            savedUri.scheme == 'file'
+                ? savedUri.toFilePath()
+                : savedUri.toString();
         if (mounted) {
           setState(() => _savedStatus = 'Saved to $path');
         }
@@ -295,17 +294,13 @@ class _ImportRowsDialogState extends State<ImportRowsDialog> {
   }
 
   Future<void> _pickFile() async {
-    final result = await FilePicker.pickFiles(
+    final file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['csv', 'json', 'txt'],
-      withData: true,
     );
-    if (result == null || result.files.isEmpty) return;
-    final file = result.files.first;
-    final raw =
-        file.bytes != null
-            ? utf8.decode(file.bytes!, allowMalformed: true)
-            : (file.path != null ? await File(file.path!).readAsString() : '');
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    final raw = utf8.decode(bytes, allowMalformed: true);
     if (file.name.toLowerCase().endsWith('.json')) {
       _format = 'json';
     } else if (file.name.toLowerCase().endsWith('.csv')) {
@@ -647,17 +642,13 @@ class _RunSqlScriptDialogState extends State<RunSqlScriptDialog> {
   }
 
   Future<void> _pickSqlFile() async {
-    final res = await FilePicker.pickFiles(
+    final f = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['sql', 'txt'],
-      withData: true,
     );
-    if (res == null || res.files.isEmpty) return;
-    final f = res.files.first;
-    final content =
-        f.bytes != null
-            ? utf8.decode(f.bytes!, allowMalformed: true)
-            : (f.path != null ? await File(f.path!).readAsString() : '');
+    if (f == null) return;
+    final bytes = await f.readAsBytes();
+    final content = utf8.decode(bytes, allowMalformed: true);
     setState(() {
       _loadedFileName = f.name;
       _scriptCtrl.text = content;

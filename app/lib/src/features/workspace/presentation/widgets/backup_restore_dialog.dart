@@ -185,15 +185,21 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
 
   Future<void> _pickSaveLocation() async {
     final suggested = _suggestedFileName();
-    final chosen =
-        widget.onPickSavePath != null
-            ? await widget.onPickSavePath!(suggested)
-            : await FilePicker.saveFile(
-              dialogTitle: 'Choose Backup Destination',
-              fileName: suggested,
-            );
+    String? chosen;
+    if (widget.onPickSavePath != null) {
+      chosen = await widget.onPickSavePath!(suggested);
+    } else {
+      final savedUri = await FilePicker.saveFile(
+        dialogTitle: 'Choose Backup Destination',
+        fileName: suggested,
+        bytes: Uint8List(0),
+      );
+      if (savedUri != null) {
+        chosen = LocalDbStorage.formatPickedUri(savedUri);
+      }
+    }
     if (chosen != null && chosen.trim().isNotEmpty && mounted) {
-      setState(() => _outputPathCtrl.text = chosen.trim());
+      setState(() => _outputPathCtrl.text = chosen!.trim());
     }
   }
 
@@ -272,11 +278,13 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
     if (widget.onPickRestorePath != null) {
       chosen = await widget.onPickRestorePath!();
     } else {
-      final res = await FilePicker.pickFiles(
+      final picked = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: const ['sql', 'gz', 'db', 'duckdb', 'ddb'],
       );
-      chosen = res?.files.firstOrNull?.path;
+      if (picked != null) {
+        chosen = await LocalDbStorage.materializePickedFile(picked);
+      }
     }
     if (chosen == null || chosen.trim().isEmpty) return;
     _restorePathCtrl.text = chosen.trim();

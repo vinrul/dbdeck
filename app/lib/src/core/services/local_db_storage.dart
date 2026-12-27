@@ -174,6 +174,29 @@ class LocalDbStorage {
     return candidate.path;
   }
 
+  /// Converts a [FilePicker] [Uri] result into a readable local file path or URI string.
+  static String formatPickedUri(Uri uri) =>
+      uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
+
+  /// Returns a real local filesystem path for a picked [PlatformFile].
+  /// On Android SAF (`content://`) where `file.path` is null, streams bytes
+  /// to a local file in the temporary directory so native Rust drivers can open it.
+  static Future<String?> materializePickedFile(PlatformFile file) async {
+    final directPath = file.path;
+    if (directPath != null && directPath.trim().isNotEmpty) {
+      return directPath.trim();
+    }
+    final bytes = await file.readAsBytes();
+    final safeName =
+        file.name.trim().isEmpty
+            ? 'picked_${DateTime.now().millisecondsSinceEpoch}'
+            : file.name.trim().replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    final tempDir = await Directory.systemTemp.createTemp('dbdeck_picked_');
+    final outFile = File('${tempDir.path}${Platform.pathSeparator}$safeName');
+    await outFile.writeAsBytes(bytes, flush: true);
+    return outFile.path;
+  }
+
   /// Exports a local file (such as a `.db`, `.duckdb`, `.sql`, or `.sql.gz` snapshot)
   /// to a user-chosen destination across Desktop (Save As dialog) and Mobile (SAF / Files).
   /// Returns the destination path/message if saved, or `null` if the user cancelled.
@@ -187,27 +210,14 @@ class LocalDbStorage {
       throw FileSystemException('Source file does not exist', sourcePath);
     }
 
-    if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
-      final destPath = await FilePicker.saveFile(
-        dialogTitle: dialogTitle,
-        fileName: suggestedFileName,
-      );
-      if (destPath == null || destPath.trim().isEmpty) return null;
-      final target = destPath.trim();
-      if (File(target).absolute.path != sourceFile.absolute.path) {
-        await sourceFile.copy(target);
-      }
-      return target;
-    }
-
-    // Android & iOS require `bytes` with FilePicker.saveFile (SAF / UIDocumentPicker).
     final bytes = await sourceFile.readAsBytes();
     final saved = await FilePicker.saveFile(
       dialogTitle: dialogTitle,
       fileName: suggestedFileName,
       bytes: bytes,
     );
-    if (saved == null || saved.trim().isEmpty) return null;
-    return saved.trim();
+    if (saved == null) return null;
+    final formatted = formatPickedUri(saved).trim();
+    return formatted.isEmpty ? null : formatted;
   }
 }

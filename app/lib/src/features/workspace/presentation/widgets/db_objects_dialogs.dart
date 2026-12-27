@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -1479,15 +1478,16 @@ class _DdlHistoryDialogState extends State<DdlHistoryDialog> {
           .replaceAll(':', '-')
           .split('.')
           .first;
-      final path = await FilePicker.saveFile(
+      final savedUri = await FilePicker.saveFile(
         dialogTitle: 'Export Migration SQL',
         fileName: 'dbdeck_migration_$ts.sql',
         bytes: Uint8List.fromList(utf8.encode(widget.migrationScript)),
       );
-      if (path != null && path.isNotEmpty) {
-        if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
-          await File(path).writeAsString(widget.migrationScript);
-        }
+      if (savedUri != null) {
+        final path =
+            savedUri.scheme == 'file'
+                ? savedUri.toFilePath()
+                : savedUri.toString();
         if (mounted) setState(() => _banner = 'Saved migration to $path');
       }
     } catch (e) {

@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
@@ -699,15 +698,16 @@ class _ExportQueryResultDialogState extends State<ExportQueryResultDialog> {
   Future<void> _saveFile(String content) async {
     final ext =
         _format == 'markdown' ? 'md' : (_format == 'json' ? 'json' : 'csv');
-    final path = await FilePicker.saveFile(
+    final savedUri = await FilePicker.saveFile(
       dialogTitle: 'Export Query Result',
       fileName: 'query_result.$ext',
       bytes: Uint8List.fromList(utf8.encode(content)),
     );
-    if (path != null && path.isNotEmpty) {
-      if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
-        await File(path).writeAsString(content);
-      }
+    if (savedUri != null) {
+      final path =
+          savedUri.scheme == 'file'
+              ? savedUri.toFilePath()
+              : savedUri.toString();
       if (mounted) setState(() => _status = 'Saved to $path');
     }
   }
