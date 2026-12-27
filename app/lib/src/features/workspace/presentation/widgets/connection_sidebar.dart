@@ -5,7 +5,7 @@ import '../../../../core/widgets/db_engine_icon.dart';
 import '../../../../core/widgets/dbdeck_logo.dart';
 import '../../models/workspace_models.dart';
 
-class ConnectionSidebar extends StatelessWidget {
+class ConnectionSidebar extends StatefulWidget {
   const ConnectionSidebar({
     super.key,
     required this.activeSession,
@@ -71,6 +71,25 @@ class ConnectionSidebar extends StatelessWidget {
   final ValueChanged<ConnectionProfile> onDeleteSaved;
 
   @override
+  State<ConnectionSidebar> createState() => _ConnectionSidebarState();
+}
+
+class _ConnectionSidebarState extends State<ConnectionSidebar> {
+  static const double _compactHeightBreakpoint = 740;
+
+  /// `null` means auto-adapt based on available sidebar height
+  /// (collapsed on short landscape tablet/laptop screens, expanded on tall screens).
+  bool? _toolsExpandedOverride;
+
+  @override
+  void didUpdateWidget(covariant ConnectionSidebar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activeSession?.sessionId != widget.activeSession?.sessionId) {
+      _toolsExpandedOverride = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = context.deckColors;
 
@@ -79,220 +98,326 @@ class ConnectionSidebar extends StatelessWidget {
         color: c.surface,
         border: Border(right: BorderSide(color: c.border)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildHeader(context, c),
-          if (activeSession != null) ...[
-            _buildActiveSessionCard(context, c, activeSession!),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      onChanged: onFilterChanged,
-                      decoration: InputDecoration(
-                        hintText:
-                            activeSession!.engine == DbEngineKind.redis
-                                ? 'Filter keyspaces...'
-                                : (activeSession!.engine == DbEngineKind.mongoDb
-                                    ? 'Filter collections...'
-                                    : 'Filter tables & views...'),
-                        hintStyle: TextStyle(fontSize: 13, color: c.textMuted),
-                        prefixIcon: Icon(
-                          Icons.search_rounded,
-                          size: 18,
-                          color: c.textMuted,
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                      ),
-                      style: const TextStyle(fontSize: 13),
-                    ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isShortHeight =
+              constraints.maxHeight < _compactHeightBreakpoint;
+          final toolsExpanded = _toolsExpandedOverride ?? !isShortHeight;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildHeader(context, c, compact: isShortHeight),
+              if (widget.activeSession != null)
+                Expanded(
+                  child: _buildActiveSessionScrollBody(
+                    context,
+                    c,
+                    widget.activeSession!,
+                    isShortHeight: isShortHeight,
+                    toolsExpanded: toolsExpanded,
                   ),
-                  if (activeSession!.engine == DbEngineKind.redis &&
-                      activeSession!.accessMode != DbAccessMode.read) ...[
-                    const SizedBox(width: 6),
-                    Tooltip(
-                      message: 'Add Redis Key (SET / HSET / LIST / SET / ZSET)',
-                      child: IconButton.filledTonal(
-                        key: const Key('sidebar_add_redis_key_btn'),
-                        onPressed: onCreateTable,
-                        icon: const Icon(Icons.vpn_key_outlined, size: 18),
-                        style: IconButton.styleFrom(
-                          minimumSize: const Size(36, 36),
-                        ),
+                )
+              else
+                Expanded(child: _buildSavedConnectionsList(context, c)),
+              _buildFooterActions(
+                context,
+                c,
+                hasActiveSession: widget.activeSession != null,
+                compact: isShortHeight,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildActiveSessionScrollBody(
+    BuildContext context,
+    DbDeckColors c,
+    ActiveSessionModel session, {
+    required bool isShortHeight,
+    required bool toolsExpanded,
+  }) {
+    final query = widget.filterQuery.trim().toLowerCase();
+
+    return CustomScrollView(
+      key: const Key('sidebar_active_scroll_view'),
+      slivers: [
+        SliverToBoxAdapter(
+          child: _buildActiveSessionCard(
+            context,
+            c,
+            session,
+            isShortHeight: isShortHeight,
+            toolsExpanded: toolsExpanded,
+          ),
+        ),
+        SliverPersistentHeader(
+          pinned: true,
+          delegate: _PinnedFilterHeaderDelegate(
+            height: 48,
+            backgroundColor: c.surface,
+            child: _buildFilterAndCreateBar(context, c, session),
+          ),
+        ),
+        if (widget.loadingSchema && widget.schemaTree.isEmpty)
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          )
+        else if (widget.schemaTree.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  'No tables or views found.',
+                  style: TextStyle(fontSize: 13, color: c.textMuted),
+                ),
+              ),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(8, 2, 8, 12),
+            sliver: SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (context, index) => _buildSchemaGroup(
+                  context,
+                  c,
+                  widget.schemaTree[index],
+                  query,
+                ),
+                childCount: widget.schemaTree.length,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildFilterAndCreateBar(
+    BuildContext context,
+    DbDeckColors c,
+    ActiveSessionModel session,
+  ) {
+    return Container(
+      color: c.surface,
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: SizedBox(
+              height: 36,
+              child: TextField(
+                onChanged: widget.onFilterChanged,
+                decoration: InputDecoration(
+                  hintText:
+                      session.engine == DbEngineKind.redis
+                          ? 'Filter keyspaces...'
+                          : (session.engine == DbEngineKind.mongoDb
+                              ? 'Filter collections...'
+                              : 'Filter tables & views...'),
+                  hintStyle: TextStyle(fontSize: 13, color: c.textMuted),
+                  prefixIcon: Icon(
+                    Icons.search_rounded,
+                    size: 18,
+                    color: c.textMuted,
+                  ),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                ),
+                style: const TextStyle(fontSize: 13),
+              ),
+            ),
+          ),
+          if (session.engine == DbEngineKind.redis &&
+              session.accessMode != DbAccessMode.read) ...[
+            const SizedBox(width: 6),
+            Tooltip(
+              message: 'Add Redis Key (SET / HSET / LIST / SET / ZSET)',
+              child: IconButton.filledTonal(
+                key: const Key('sidebar_add_redis_key_btn'),
+                onPressed: widget.onCreateTable,
+                icon: const Icon(Icons.vpn_key_outlined, size: 18),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(36, 36),
+                ),
+              ),
+            ),
+          ] else if (session.engine == DbEngineKind.mongoDb &&
+              session.accessMode == DbAccessMode.full) ...[
+            const SizedBox(width: 6),
+            Tooltip(
+              message: 'Create MongoDB Collection (Full mode)',
+              child: IconButton.filledTonal(
+                key: const Key('sidebar_create_collection_btn'),
+                onPressed: widget.onCreateTable,
+                icon: const Icon(
+                  Icons.create_new_folder_outlined,
+                  size: 18,
+                ),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(36, 36),
+                ),
+              ),
+            ),
+          ] else if (session.engine.isSql &&
+              session.accessMode == DbAccessMode.full) ...[
+            const SizedBox(width: 6),
+            Tooltip(
+              message: 'Create new table (Full mode)',
+              child: IconButton.filledTonal(
+                key: const Key('sidebar_create_table_btn'),
+                onPressed: widget.onCreateTable,
+                icon: const Icon(Icons.add_box_outlined, size: 18),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(36, 36),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            PopupMenuButton<String>(
+              key: const Key('sidebar_create_menu_btn'),
+              tooltip: 'More Full-mode tools',
+              onSelected: (val) {
+                if (val == 'table') widget.onCreateTable();
+                if (val == 'view') widget.onCreateView?.call();
+                if (val == 'namespace') widget.onCreateNamespace?.call();
+                if (val == 'run_sql') widget.onRunSqlScript?.call();
+                if (val == 'maintenance') widget.onOpenMaintenance?.call();
+              },
+              itemBuilder:
+                  (_) => [
+                    const PopupMenuItem(
+                      value: 'table',
+                      child: Row(
+                        children: [
+                          Icon(Icons.table_chart_outlined, size: 17),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'New Table',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ] else if (activeSession!.engine == DbEngineKind.mongoDb &&
-                      activeSession!.accessMode == DbAccessMode.full) ...[
-                    const SizedBox(width: 6),
-                    Tooltip(
-                      message: 'Create MongoDB Collection (Full mode)',
-                      child: IconButton.filledTonal(
-                        key: const Key('sidebar_create_collection_btn'),
-                        onPressed: onCreateTable,
-                        icon: const Icon(
-                          Icons.create_new_folder_outlined,
-                          size: 18,
-                        ),
-                        style: IconButton.styleFrom(
-                          minimumSize: const Size(36, 36),
-                        ),
+                    const PopupMenuItem(
+                      value: 'view',
+                      child: Row(
+                        children: [
+                          Icon(Icons.visibility_outlined, size: 17),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'New View / MatView',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ] else if (activeSession!.engine.isSql &&
-                      activeSession!.accessMode == DbAccessMode.full) ...[
-                    const SizedBox(width: 6),
-                    Tooltip(
-                      message: 'Create new table (Full mode)',
-                      child: IconButton.filledTonal(
-                        key: const Key('sidebar_create_table_btn'),
-                        onPressed: onCreateTable,
-                        icon: const Icon(Icons.add_box_outlined, size: 18),
-                        style: IconButton.styleFrom(
-                          minimumSize: const Size(36, 36),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    PopupMenuButton<String>(
-                      key: const Key('sidebar_create_menu_btn'),
-                      tooltip: 'More Full-mode tools',
-                      onSelected: (val) {
-                        if (val == 'table') onCreateTable();
-                        if (val == 'view') onCreateView?.call();
-                        if (val == 'namespace') onCreateNamespace?.call();
-                        if (val == 'run_sql') onRunSqlScript?.call();
-                        if (val == 'maintenance') onOpenMaintenance?.call();
-                      },
-                      itemBuilder:
-                          (_) => [
-                            const PopupMenuItem(
-                              value: 'table',
-                              child: Row(
-                                children: [
-                                  Icon(Icons.table_chart_outlined, size: 17),
-                                  SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'New Table',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                    if (session.engine != DbEngineKind.sqlite)
+                      PopupMenuItem(
+                        value: 'namespace',
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.create_new_folder_outlined,
+                              size: 17,
                             ),
-                            const PopupMenuItem(
-                              value: 'view',
-                              child: Row(
-                                children: [
-                                  Icon(Icons.visibility_outlined, size: 17),
-                                  SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'New View / MatView',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (activeSession!.engine != DbEngineKind.sqlite)
-                              PopupMenuItem(
-                                value: 'namespace',
-                                child: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.create_new_folder_outlined,
-                                      size: 17,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        activeSession!.engine ==
-                                                DbEngineKind.postgres
-                                            ? 'New Schema'
-                                            : 'New Database',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            const PopupMenuDivider(),
-                            const PopupMenuItem(
-                              value: 'run_sql',
-                              child: Row(
-                                children: [
-                                  Icon(Icons.description_outlined, size: 17),
-                                  SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Run .sql Script',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const PopupMenuItem(
-                              value: 'maintenance',
-                              child: Row(
-                                children: [
-                                  Icon(Icons.build_circle_outlined, size: 17),
-                                  SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'DB Maintenance',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                (session.engine == DbEngineKind.postgres ||
+                                        session.engine == DbEngineKind.duckDb)
+                                    ? 'New Schema'
+                                    : 'New Database',
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ],
-                      child: Container(
-                        width: 34,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: c.surfaceSubtle,
-                          borderRadius: BorderRadius.circular(9),
-                          border: Border.all(color: c.borderStrong),
                         ),
-                        child: Icon(
-                          Icons.more_vert_rounded,
-                          size: 18,
-                          color: c.textSecondary,
-                        ),
+                      ),
+                    const PopupMenuDivider(),
+                    const PopupMenuItem(
+                      value: 'run_sql',
+                      child: Row(
+                        children: [
+                          Icon(Icons.description_outlined, size: 17),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Run .sql Script',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'maintenance',
+                      child: Row(
+                        children: [
+                          Icon(Icons.build_circle_outlined, size: 17),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'DB Maintenance',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
-                ],
+              child: Container(
+                width: 34,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: c.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: c.borderStrong),
+                ),
+                child: Icon(
+                  Icons.more_vert_rounded,
+                  size: 18,
+                  color: c.textSecondary,
+                ),
               ),
             ),
-            Expanded(child: _buildSchemaTree(context, c)),
-          ] else ...[
-            Expanded(child: _buildSavedConnectionsList(context, c)),
           ],
-          _buildFooterActions(context, c),
         ],
       ),
     );
   }
 
-  Widget _buildHeader(BuildContext context, DbDeckColors c) {
+  Widget _buildHeader(
+    BuildContext context,
+    DbDeckColors c, {
+    required bool compact,
+  }) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 14, 10, 12),
+      padding: EdgeInsets.fromLTRB(
+        14,
+        compact ? 8 : 14,
+        10,
+        compact ? 8 : 12,
+      ),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: c.border)),
       ),
       child: Row(
         children: [
-          const DbDeckLogo(size: 30, borderRadius: 8),
+          DbDeckLogo(size: compact ? 26 : 30, borderRadius: 8),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -301,7 +426,7 @@ class ConnectionSidebar extends StatelessWidget {
                 Text(
                   'DBDeck',
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: compact ? 14 : 15,
                     fontWeight: FontWeight.w700,
                     color: c.textPrimary,
                     letterSpacing: -0.2,
@@ -309,14 +434,15 @@ class ConnectionSidebar extends StatelessWidget {
                 ),
                 Text(
                   'Rust Native Core',
-                  style: TextStyle(fontSize: 11, color: c.textMuted),
+                  style: TextStyle(fontSize: 10.5, color: c.textMuted),
                 ),
               ],
             ),
           ),
           IconButton(
             tooltip: 'New connection',
-            onPressed: onNewConnection,
+            visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
+            onPressed: widget.onNewConnection,
             icon: Icon(Icons.add_rounded, color: c.textPrimary, size: 20),
           ),
         ],
@@ -324,21 +450,97 @@ class ConnectionSidebar extends StatelessWidget {
     );
   }
 
-  Widget _buildActiveSessionCard(
-    BuildContext context,
+  List<Widget> _buildSessionToolButtons(
     DbDeckColors c,
     ActiveSessionModel session,
   ) {
+    return [
+      if (session.engine.isSql && widget.onOpenErDiagram != null)
+        _SessionQuickAction(
+          key: const Key('sidebar_er_diagram_btn'),
+          icon: Icons.hub_outlined,
+          label: 'ER Map',
+          tooltip: 'Visual ER Diagram (Pan & Pinch-Zoom)',
+          color: c.accent,
+          bg: c.accentSoft,
+          onTap: widget.onOpenErDiagram!,
+        ),
+      if (session.engine.isSql && widget.onOpenBackupRestore != null)
+        _SessionQuickAction(
+          key: const Key('sidebar_backup_btn'),
+          icon: Icons.backup_outlined,
+          label: 'Backup',
+          tooltip: 'Backup & Restore database (.sql / .sql.gz)',
+          color: c.success,
+          bg: c.successSoft,
+          onTap: widget.onOpenBackupRestore!,
+        ),
+      if (widget.onOpenServerMonitor != null)
+        _SessionQuickAction(
+          key: const Key('sidebar_monitor_btn'),
+          icon: Icons.monitor_heart_outlined,
+          label: 'Monitor',
+          tooltip:
+              session.engine == DbEngineKind.redis
+                  ? 'Redis INFO, Memory & Keyspace Monitor (Read-Only)'
+                  : (session.engine == DbEngineKind.mongoDb
+                      ? 'MongoDB Build Info, DB Stats & Collections (Read-Only)'
+                      : 'Server Health, Table Sizes & Active Queries (Read-Only)'),
+          color: c.textSecondary,
+          onTap: widget.onOpenServerMonitor!,
+        ),
+      if (session.engine.isSql && widget.onOpenDdlHistory != null)
+        _SessionQuickAction(
+          key: const Key('sidebar_ddl_history_btn'),
+          icon: Icons.history_edu_rounded,
+          label:
+              widget.ddlHistoryCount > 0
+                  ? 'DDL (${widget.ddlHistoryCount})'
+                  : 'DDL Log',
+          tooltip: 'DDL Audit History & Migration Export',
+          color: c.textSecondary,
+          onTap: widget.onOpenDdlHistory!,
+        ),
+      if (session.engine == DbEngineKind.postgres &&
+          widget.onOpenPostgresObjects != null)
+        _SessionQuickAction(
+          key: const Key('sidebar_pg_objects_btn'),
+          icon: Icons.category_outlined,
+          label: 'Enums/Seq',
+          tooltip: 'PostgreSQL Enums & Sequences',
+          color: c.textSecondary,
+          onTap: widget.onOpenPostgresObjects!,
+        ),
+      if (session.engine.isSql && widget.onRunSqlScript != null)
+        _SessionQuickAction(
+          key: const Key('sidebar_run_sql_btn'),
+          icon: Icons.description_outlined,
+          label: 'Run .sql',
+          tooltip: 'Run multi-statement .sql script',
+          color: c.textSecondary,
+          onTap: widget.onRunSqlScript!,
+        ),
+    ];
+  }
+
+  Widget _buildActiveSessionCard(
+    BuildContext context,
+    DbDeckColors c,
+    ActiveSessionModel session, {
+    required bool isShortHeight,
+    required bool toolsExpanded,
+  }) {
     final envColor = switch (session.environment) {
       DbEnvironmentTag.production => c.danger,
       DbEnvironmentTag.staging => c.warning,
       DbEnvironmentTag.development => c.accent,
       DbEnvironmentTag.local => c.success,
     };
+    final toolButtons = _buildSessionToolButtons(c, session);
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-      padding: const EdgeInsets.all(9),
+      margin: EdgeInsets.fromLTRB(12, isShortHeight ? 6 : 8, 12, 4),
+      padding: EdgeInsets.all(isShortHeight ? 8 : 9),
       decoration: BoxDecoration(
         color: c.surfaceSubtle,
         borderRadius: BorderRadius.circular(11),
@@ -377,14 +579,34 @@ class ConnectionSidebar extends StatelessWidget {
                   ),
                 ),
               ),
+              if (toolButtons.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                _SessionQuickAction(
+                  key: const Key('sidebar_tools_toggle_btn'),
+                  icon:
+                      toolsExpanded
+                          ? Icons.expand_less_rounded
+                          : Icons.tune_rounded,
+                  label: toolsExpanded ? null : 'Tools',
+                  tooltip:
+                      toolsExpanded
+                          ? 'Collapse workspace tools to show more tables'
+                          : 'Show workspace tools (${toolButtons.length})',
+                  color: toolsExpanded ? c.textSecondary : c.accent,
+                  bg: toolsExpanded ? null : c.accentSoft,
+                  onTap: () {
+                    setState(() => _toolsExpandedOverride = !toolsExpanded);
+                  },
+                ),
+              ],
             ],
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: isShortHeight ? 6 : 8),
           Row(
             children: [
               Expanded(
                 child: Wrap(
-                  spacing: 6,
+                  spacing: 5,
                   runSpacing: 4,
                   children: [
                     _Pill(
@@ -423,10 +645,15 @@ class ConnectionSidebar extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          _buildLiveAccessModeSwitcher(context, c, session),
-          if (autoDowngradeRemainingSeconds != null) ...[
-            const SizedBox(height: 8),
+          SizedBox(height: isShortHeight ? 7 : 10),
+          _buildLiveAccessModeSwitcher(
+            context,
+            c,
+            session,
+            compact: isShortHeight,
+          ),
+          if (widget.autoDowngradeRemainingSeconds != null) ...[
+            const SizedBox(height: 6),
             Container(
               key: const Key('prod_auto_downgrade_badge'),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -441,7 +668,7 @@ class ConnectionSidebar extends StatelessWidget {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      'Auto-Read in ${(autoDowngradeRemainingSeconds! ~/ 60).toString().padLeft(2, "0")}:${(autoDowngradeRemainingSeconds! % 60).toString().padLeft(2, "0")}',
+                      'Auto-Read in ${(widget.autoDowngradeRemainingSeconds! ~/ 60).toString().padLeft(2, "0")}:${(widget.autoDowngradeRemainingSeconds! % 60).toString().padLeft(2, "0")}',
                       style: TextStyle(
                         fontFamily: DbDeckTheme.monoFontFamily,
                         fontSize: 11,
@@ -454,76 +681,14 @@ class ConnectionSidebar extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              if (session.engine.isSql && onOpenErDiagram != null)
-                _SessionQuickAction(
-                  key: const Key('sidebar_er_diagram_btn'),
-                  icon: Icons.hub_outlined,
-                  label: 'ER Map',
-                  tooltip: 'Visual ER Diagram (Pan & Pinch-Zoom)',
-                  color: c.accent,
-                  bg: c.accentSoft,
-                  onTap: onOpenErDiagram!,
-                ),
-              if (session.engine.isSql && onOpenBackupRestore != null)
-                _SessionQuickAction(
-                  key: const Key('sidebar_backup_btn'),
-                  icon: Icons.backup_outlined,
-                  label: 'Backup',
-                  tooltip: 'Backup & Restore database (.sql / .sql.gz)',
-                  color: c.success,
-                  bg: c.successSoft,
-                  onTap: onOpenBackupRestore!,
-                ),
-              if (onOpenServerMonitor != null)
-                _SessionQuickAction(
-                  key: const Key('sidebar_monitor_btn'),
-                  icon: Icons.monitor_heart_outlined,
-                  label: 'Monitor',
-                  tooltip:
-                      session.engine == DbEngineKind.redis
-                          ? 'Redis INFO, Memory & Keyspace Monitor (Read-Only)'
-                          : (session.engine == DbEngineKind.mongoDb
-                              ? 'MongoDB Build Info, DB Stats & Collections (Read-Only)'
-                              : 'Server Health, Table Sizes & Active Queries (Read-Only)'),
-                  color: c.textSecondary,
-                  onTap: onOpenServerMonitor!,
-                ),
-              if (session.engine.isSql && onOpenDdlHistory != null)
-                _SessionQuickAction(
-                  key: const Key('sidebar_ddl_history_btn'),
-                  icon: Icons.history_edu_rounded,
-                  label:
-                      ddlHistoryCount > 0 ? 'DDL ($ddlHistoryCount)' : 'DDL Log',
-                  tooltip: 'DDL Audit History & Migration Export',
-                  color: c.textSecondary,
-                  onTap: onOpenDdlHistory!,
-                ),
-              if (session.engine == DbEngineKind.postgres &&
-                  onOpenPostgresObjects != null)
-                _SessionQuickAction(
-                  key: const Key('sidebar_pg_objects_btn'),
-                  icon: Icons.category_outlined,
-                  label: 'Enums/Seq',
-                  tooltip: 'PostgreSQL Enums & Sequences',
-                  color: c.textSecondary,
-                  onTap: onOpenPostgresObjects!,
-                ),
-              if (session.engine.isSql && onRunSqlScript != null)
-                _SessionQuickAction(
-                  key: const Key('sidebar_run_sql_btn'),
-                  icon: Icons.description_outlined,
-                  label: 'Run .sql',
-                  tooltip: 'Run multi-statement .sql script',
-                  color: c.textSecondary,
-                  onTap: onRunSqlScript!,
-                ),
-            ],
-          ),
+          if (toolButtons.isNotEmpty && toolsExpanded) ...[
+            SizedBox(height: isShortHeight ? 7 : 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: toolButtons,
+            ),
+          ],
           const SizedBox(height: 8),
           Row(
             children: [
@@ -532,7 +697,7 @@ class ConnectionSidebar extends StatelessWidget {
                 icon: Icons.refresh_rounded,
                 tooltip: 'Refresh schema',
                 color: c.textSecondary,
-                onTap: onRefreshSchema,
+                onTap: widget.onRefreshSchema,
               ),
               const SizedBox(width: 6),
               _SessionQuickAction(
@@ -540,7 +705,7 @@ class ConnectionSidebar extends StatelessWidget {
                 icon: Icons.network_ping_rounded,
                 tooltip: 'Ping server',
                 color: c.textSecondary,
-                onTap: onPing,
+                onTap: widget.onPing,
               ),
               const Spacer(),
               _SessionQuickAction(
@@ -550,7 +715,7 @@ class ConnectionSidebar extends StatelessWidget {
                 tooltip: 'Disconnect session',
                 color: c.danger,
                 bg: c.dangerSoft,
-                onTap: onDisconnect,
+                onTap: widget.onDisconnect,
               ),
             ],
           ),
@@ -562,14 +727,15 @@ class ConnectionSidebar extends StatelessWidget {
   Widget _buildLiveAccessModeSwitcher(
     BuildContext context,
     DbDeckColors c,
-    ActiveSessionModel session,
-  ) {
+    ActiveSessionModel session, {
+    required bool compact,
+  }) {
     final isLockedByTx = session.transaction.active;
 
     Future<void> handleTap(DbAccessMode target) async {
       if (target == session.accessMode) return;
       if (isLockedByTx) {
-        onChangeAccessMode(target);
+        widget.onChangeAccessMode(target);
         return;
       }
 
@@ -668,33 +834,40 @@ class ConnectionSidebar extends StatelessWidget {
         if (confirmed != true) return;
         autoRevertMinutes = selectedMinutes > 0 ? selectedMinutes : null;
       }
-      onChangeAccessMode(target, autoDowngradeMinutes: autoRevertMinutes);
+      widget.onChangeAccessMode(target, autoDowngradeMinutes: autoRevertMinutes);
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Text(
-              'SESSION ACCESS MODE',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.5,
-                color: c.textMuted,
+        if (!compact || isLockedByTx) ...[
+          Row(
+            children: [
+              Text(
+                'SESSION ACCESS MODE',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                  color: c.textMuted,
+                ),
               ),
-            ),
-            if (isLockedByTx) ...[
-              const SizedBox(width: 6),
-              Tooltip(
-                message: 'Commit or rollback active transaction to switch mode',
-                child: Icon(Icons.lock_clock_outlined, size: 12, color: c.warning),
-              ),
+              if (isLockedByTx) ...[
+                const SizedBox(width: 6),
+                Tooltip(
+                  message:
+                      'Commit or rollback active transaction to switch mode',
+                  child: Icon(
+                    Icons.lock_clock_outlined,
+                    size: 12,
+                    color: c.warning,
+                  ),
+                ),
+              ],
             ],
-          ],
-        ),
-        const SizedBox(height: 5),
+          ),
+          const SizedBox(height: 5),
+        ],
         Container(
           padding: const EdgeInsets.all(2),
           decoration: BoxDecoration(
@@ -756,33 +929,6 @@ class ConnectionSidebar extends StatelessWidget {
     );
   }
 
-  Widget _buildSchemaTree(BuildContext context, DbDeckColors c) {
-    if (loadingSchema && schemaTree.isEmpty) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
-    }
-    if (schemaTree.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Text(
-            'No tables or views found.',
-            style: TextStyle(fontSize: 13, color: c.textMuted),
-          ),
-        ),
-      );
-    }
-
-    final query = filterQuery.trim().toLowerCase();
-
-    return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      children: [
-        for (final root in schemaTree)
-          _buildSchemaGroup(context, c, root, query),
-      ],
-    );
-  }
-
   Widget _buildSchemaGroup(
     BuildContext context,
     DbDeckColors c,
@@ -822,20 +968,20 @@ class ConnectionSidebar extends StatelessWidget {
               '${filteredChildren.length}',
               style: TextStyle(fontSize: 11.5, color: c.textMuted),
             ),
-            if (activeSession?.accessMode == DbAccessMode.full &&
-                activeSession?.engine.isSql == true &&
-                activeSession?.engine != DbEngineKind.sqlite &&
-                onDropNamespace != null &&
+            if (widget.activeSession?.accessMode == DbAccessMode.full &&
+                widget.activeSession?.engine.isSql == true &&
+                widget.activeSession?.engine != DbEngineKind.sqlite &&
+                widget.onDropNamespace != null &&
                 root.name != 'public')
               IconButton(
                 tooltip:
-                    activeSession?.engine == DbEngineKind.postgres
+                    widget.activeSession?.engine == DbEngineKind.postgres
                         ? 'Drop schema "${root.name}"'
                         : 'Drop database "${root.name}"',
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                onPressed: () => onDropNamespace!(root.name),
+                onPressed: () => widget.onDropNamespace!(root.name),
                 icon: Icon(
                   Icons.delete_outline_rounded,
                   size: 14,
@@ -848,7 +994,7 @@ class ConnectionSidebar extends StatelessWidget {
           for (final item in filteredChildren)
             InkWell(
               borderRadius: BorderRadius.circular(8),
-              onTap: () => onSelectTable(item),
+              onTap: () => widget.onSelectTable(item),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
@@ -857,9 +1003,9 @@ class ConnectionSidebar extends StatelessWidget {
                 child: Row(
                   children: [
                     Icon(
-                      activeSession?.engine == DbEngineKind.redis
+                      widget.activeSession?.engine == DbEngineKind.redis
                           ? Icons.vpn_key_outlined
-                          : (activeSession?.engine == DbEngineKind.mongoDb
+                          : (widget.activeSession?.engine == DbEngineKind.mongoDb
                               ? Icons.folder_copy_outlined
                               : (item.kind == 'materialized_view'
                                   ? Icons.layers_outlined
@@ -914,7 +1060,7 @@ class ConnectionSidebar extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        if (savedProfiles.isEmpty)
+        if (widget.savedProfiles.isEmpty)
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -928,7 +1074,7 @@ class ConnectionSidebar extends StatelessWidget {
             ),
           )
         else
-          for (final profile in savedProfiles)
+          for (final profile in widget.savedProfiles)
             Container(
               margin: const EdgeInsets.only(bottom: 8),
               decoration: BoxDecoration(
@@ -990,7 +1136,7 @@ class ConnectionSidebar extends StatelessWidget {
                         size: 16,
                         color: c.textSecondary,
                       ),
-                      onPressed: () => onEditSaved(profile),
+                      onPressed: () => widget.onEditSaved(profile),
                     ),
                     IconButton(
                       tooltip: 'Delete connection',
@@ -1000,18 +1146,44 @@ class ConnectionSidebar extends StatelessWidget {
                         size: 16,
                         color: c.textMuted,
                       ),
-                      onPressed: () => onDeleteSaved(profile),
+                      onPressed: () => widget.onDeleteSaved(profile),
                     ),
                   ],
                 ),
-                onTap: () => onConnectSaved(profile),
+                onTap: () => widget.onConnectSaved(profile),
               ),
             ),
       ],
     );
   }
 
-  Widget _buildFooterActions(BuildContext context, DbDeckColors c) {
+  Widget _buildFooterActions(
+    BuildContext context,
+    DbDeckColors c, {
+    required bool hasActiveSession,
+    required bool compact,
+  }) {
+    if (hasActiveSession) {
+      return Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: compact ? 6 : 8,
+        ),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: c.border)),
+        ),
+        child: FilledButton.tonalIcon(
+          onPressed: widget.onNewConnection,
+          icon: const Icon(Icons.add_link_rounded, size: 16),
+          label: const Text('New Connection'),
+          style: FilledButton.styleFrom(
+            minimumSize: Size(0, compact ? 34 : 38),
+            visualDensity: VisualDensity.compact,
+          ),
+        ),
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -1021,19 +1193,55 @@ class ConnectionSidebar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           FilledButton.icon(
-            onPressed: onNewConnection,
+            onPressed: widget.onNewConnection,
             icon: const Icon(Icons.add_link_rounded, size: 17),
             label: const Text('New Connection'),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
-            onPressed: onOpenDemo,
+            onPressed: widget.onOpenDemo,
             icon: const DbEngineIcon(engine: DbEngineKind.sqlite, size: 17),
             label: const Text('Try Demo SQLite'),
           ),
         ],
       ),
     );
+  }
+}
+
+class _PinnedFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
+  const _PinnedFilterHeaderDelegate({
+    required this.height,
+    required this.backgroundColor,
+    required this.child,
+  });
+
+  final double height;
+  final Color backgroundColor;
+  final Widget child;
+
+  @override
+  double get minExtent => height;
+
+  @override
+  double get maxExtent => height;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return SizedBox.expand(
+      child: ColoredBox(color: backgroundColor, child: child),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _PinnedFilterHeaderDelegate oldDelegate) {
+    return height != oldDelegate.height ||
+        backgroundColor != oldDelegate.backgroundColor ||
+        child != oldDelegate.child;
   }
 }
 
