@@ -5,9 +5,12 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../core/services/local_db_storage.dart';
 import '../../../../core/theme/dbdeck_theme.dart';
 import '../../../../core/widgets/db_engine_icon.dart';
 import '../../models/workspace_models.dart';
+
+enum _LocalDbMode { createNew, openExisting, inMemory }
 
 class PickedKeyFile {
   const PickedKeyFile({required this.fileName, required this.content});
@@ -33,6 +36,8 @@ class ConnectionDialog extends StatefulWidget {
     this.initialProfile,
     this.onPickPrivateKeyFile,
     this.onPickSqliteFile,
+    this.onPickNewDbPath,
+    this.defaultDatabasesDirPath,
   });
 
   final Future<int> Function(ConnectionProfile profile) onTestConnection;
@@ -41,8 +46,14 @@ class ConnectionDialog extends StatefulWidget {
   /// Optional test seam for picking an SSH private key file.
   final Future<PickedKeyFile?> Function()? onPickPrivateKeyFile;
 
-  /// Optional test seam for picking a local SQLite database file.
+  /// Optional test seam for picking an existing local SQLite / DuckDB file.
   final Future<String?> Function()? onPickSqliteFile;
+
+  /// Optional test seam for choosing a Save As destination for a new local DB file.
+  final Future<String?> Function(String suggestedFileName)? onPickNewDbPath;
+
+  /// Optional override for the default managed databases directory (useful in tests).
+  final String? defaultDatabasesDirPath;
 
   @override
   State<ConnectionDialog> createState() => _ConnectionDialogState();
@@ -81,6 +92,13 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
   late final TextEditingController _userCtrl;
   late final TextEditingController _passCtrl;
   late final TextEditingController _sqlitePathCtrl;
+  late final TextEditingController _newDbFileNameCtrl;
+
+  late _LocalDbMode _localDbMode;
+  late String _defaultDbDir;
+  bool _customCreatePath = false;
+  late bool _importPickedToWorkspace;
+  String? _localFileNotice;
 
   late final TextEditingController _sshHostCtrl;
   late final TextEditingController _sshPortCtrl;
@@ -117,7 +135,49 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
     _databaseCtrl = TextEditingController(text: p?.database ?? '');
     _userCtrl = TextEditingController(text: p?.username ?? '');
     _passCtrl = TextEditingController(text: p?.password ?? '');
-    _sqlitePathCtrl = TextEditingController(text: p?.filePath ?? ':memory:');
+    _importPickedToWorkspace = LocalDbStorage.isMobile;
+
+    final sep = Platform.pathSeparator;
+    _defaultDbDir =
+        widget.defaultDatabasesDirPath ??
+        '${Directory.systemTemp.path}${sep}dbdeck_databases';
+
+    final initialFilePath = p?.filePath?.trim();
+    if (p == null) {
+      _localDbMode = _LocalDbMode.createNew;
+      final defaultFile = LocalDbStorage.ensureFileName('my_database', _engine);
+      _newDbFileNameCtrl = TextEditingController(text: defaultFile);
+      _sqlitePathCtrl = TextEditingController(
+        text: '$_defaultDbDir$sep$defaultFile',
+      );
+    } else if (initialFilePath == null ||
+        initialFilePath.isEmpty ||
+        initialFilePath == ':memory:') {
+      _localDbMode = _LocalDbMode.inMemory;
+      _newDbFileNameCtrl = TextEditingController(
+        text: LocalDbStorage.ensureFileName(p.name, _engine),
+      );
+      _sqlitePathCtrl = TextEditingController(text: ':memory:');
+    } else {
+      final existsOnDisk = File(initialFilePath).existsSync();
+      _localDbMode =
+          (!p.createIfMissing || existsOnDisk)
+              ? _LocalDbMode.openExisting
+              : _LocalDbMode.createNew;
+      _customCreatePath = _localDbMode == _LocalDbMode.createNew;
+      final baseName = initialFilePath.split(RegExp(r'[\\/]')).last;
+      _newDbFileNameCtrl = TextEditingController(
+        text:
+            baseName.isNotEmpty
+                ? baseName
+                : LocalDbStorage.ensureFileName(p.name, _engine),
+      );
+      _sqlitePathCtrl = TextEditingController(text: initialFilePath);
+    }
+
+    if (widget.defaultDatabasesDirPath == null) {
+      _resolveDefaultDatabasesDir();
+    }
 
     _sshHostCtrl = TextEditingController(text: p?.sshTunnel?.host ?? '');
     _sshPortCtrl = TextEditingController(
@@ -148,6 +208,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
       _userCtrl,
       _passCtrl,
       _sqlitePathCtrl,
+      _newDbFileNameCtrl,
       _sshHostCtrl,
       _sshPortCtrl,
       _sshUserCtrl,
@@ -187,6 +248,15 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
       );
     }
 
+    final resolvedFilePath =
+        !_engine.isFileBased
+            ? null
+            : (_localDbMode == _LocalDbMode.inMemory
+                ? ':memory:'
+                : _sqlitePathCtrl.text.trim());
+    final resolvedCreateIfMissing =
+        !_engine.isFileBased || _localDbMode != _LocalDbMode.openExisting;
+
     return ConnectionProfile(
       id: id,
       name:
@@ -203,11 +273,79 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
       database: _engine.isFileBased ? 'main' : _databaseCtrl.text.trim(),
       username: _engine.isFileBased ? null : _userCtrl.text.trim(),
       password: _engine.isFileBased ? null : _passCtrl.text,
-      filePath: _engine.isFileBased ? _sqlitePathCtrl.text.trim() : null,
+      filePath: resolvedFilePath,
+      createIfMissing: resolvedCreateIfMissing,
       sslMode: _engine.isFileBased ? DbSslMode.disable : _sslMode,
       sshTunnel: ssh,
       accessMode: _accessMode,
     );
+  }
+
+  Future<void> _resolveDefaultDatabasesDir() async {
+    final dir = await LocalDbStorage.getDefaultDatabasesDir();
+    if (!mounted) return;
+    setState(() {
+      _defaultDbDir = dir.path;
+      if (_localDbMode == _LocalDbMode.createNew && !_customCreatePath) {
+        _syncCreateFilePathFromName();
+      }
+    });
+  }
+
+  void _syncCreateFilePathFromName() {
+    final sep = Platform.pathSeparator;
+    final dir =
+        _defaultDbDir.endsWith(sep) || _defaultDbDir.endsWith('/')
+            ? _defaultDbDir.substring(0, _defaultDbDir.length - 1)
+            : _defaultDbDir;
+    final fileName = LocalDbStorage.ensureFileName(
+      _newDbFileNameCtrl.text,
+      _engine,
+    );
+    _sqlitePathCtrl.text = '$dir$sep$fileName';
+  }
+
+  Future<void> _pickNewDatabaseSaveLocation() async {
+    try {
+      final suggested = LocalDbStorage.ensureFileName(
+        _newDbFileNameCtrl.text,
+        _engine,
+      );
+      String? pickedPath;
+      if (widget.onPickNewDbPath != null) {
+        pickedPath = await widget.onPickNewDbPath!(suggested);
+      } else {
+        pickedPath = await FilePicker.saveFile(
+          dialogTitle: 'Create New ${_engine.label} Database File',
+          fileName: suggested,
+        );
+      }
+      if (pickedPath == null || pickedPath.trim().isEmpty || !mounted) return;
+      var normalized = pickedPath.trim();
+      final lower = normalized.toLowerCase();
+      final hasKnownExt = LocalDbStorage.allowedExtensions(
+        _engine,
+      ).any((ext) => lower.endsWith('.$ext'));
+      if (!hasKnownExt) {
+        normalized = '$normalized${LocalDbStorage.defaultExtension(_engine)}';
+      }
+      final baseName = normalized.split(RegExp(r'[\\/]')).last;
+      setState(() {
+        _sqlitePathCtrl.text = normalized;
+        if (baseName.isNotEmpty) {
+          _newDbFileNameCtrl.text = baseName;
+        }
+        _customCreatePath = true;
+        _localFileNotice = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _testSucceeded = false;
+        _testMessage =
+            'Failed to choose ${_engine.label} save location: ${_formatError(e)}';
+      });
+    }
   }
 
   Future<void> _pickPrivateKeyFile() async {
@@ -272,25 +410,43 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
   Future<void> _pickSqliteFile() async {
     try {
       String? pickedPath;
+      String? pickedFileName;
       if (widget.onPickSqliteFile != null) {
         pickedPath = await widget.onPickSqliteFile!();
       } else {
         final result = await FilePicker.pickFiles(
           type: FileType.any,
-          dialogTitle: 'Select SQLite Database File',
+          dialogTitle: 'Select ${_engine.label} Database File',
         );
-        pickedPath = result?.files.single.path;
+        final file = result?.files.single;
+        pickedPath = file?.path;
+        pickedFileName = file?.name;
       }
-      if (pickedPath != null && pickedPath.isNotEmpty && mounted) {
-        setState(() {
-          _sqlitePathCtrl.text = pickedPath!;
-        });
+      if (pickedPath == null || pickedPath.isEmpty || !mounted) return;
+
+      var finalPath = pickedPath;
+      String? notice;
+      if (_importPickedToWorkspace && widget.onPickSqliteFile == null) {
+        finalPath = await LocalDbStorage.importIntoWorkspace(
+          sourcePath: pickedPath,
+          engine: _engine,
+          preferredFileName: pickedFileName,
+        );
+        notice =
+            'Imported into DBDeck persistent workspace so changes stay saved offline.';
       }
+
+      if (!mounted) return;
+      setState(() {
+        _sqlitePathCtrl.text = finalPath;
+        _localFileNotice = notice;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _testSucceeded = false;
-        _testMessage = 'Failed to select SQLite file: ${_formatError(e)}';
+        _testMessage =
+            'Failed to select ${_engine.label} file: ${_formatError(e)}';
       });
     }
   }
@@ -362,11 +518,21 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
     setState(() {
       _engine = kind;
       _testMessage = null;
+      _localFileNotice = null;
       if (kind.defaultPort != null) {
         _portCtrl.text = '${kind.defaultPort}';
       }
       if (kind == DbEngineKind.redis && _databaseCtrl.text.trim().isEmpty) {
         _databaseCtrl.text = '0';
+      }
+      if (kind.isFileBased) {
+        _newDbFileNameCtrl.text = LocalDbStorage.switchEngineExtension(
+          _newDbFileNameCtrl.text,
+          kind,
+        );
+        if (_localDbMode == _LocalDbMode.createNew && !_customCreatePath) {
+          _syncCreateFilePathFromName();
+        }
       }
     });
   }
@@ -390,7 +556,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
     DbEngineKind.mysql => 'Port 3306 · Relational',
     DbEngineKind.mariaDb => 'Port 3306 · Relational',
     DbEngineKind.sqlite => 'Local File / :memory:',
-    DbEngineKind.duckDb => 'Embedded OLAP SQL',
+    DbEngineKind.duckDb => 'Local File / :memory: · OLAP',
     DbEngineKind.mongoDb => 'Port 27017 · Document',
     DbEngineKind.redis => 'Port 6379 · Key-Value',
   };
@@ -809,6 +975,319 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
     );
   }
 
+  Widget _buildLocalFileDatabaseSection(DbDeckColors c) {
+    final extLabel = LocalDbStorage.defaultExtension(_engine);
+    final isDuck = _engine == DbEngineKind.duckDb;
+    final pathText = _sqlitePathCtrl.text.trim();
+    final targetExists =
+        _localDbMode == _LocalDbMode.createNew &&
+        pathText.isNotEmpty &&
+        pathText != ':memory:' &&
+        File(pathText).existsSync();
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: c.surfaceSubtle,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.storage_rounded, size: 17, color: c.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${_engine.label} Storage Mode',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<_LocalDbMode>(
+              key: const Key('local_db_mode_selector'),
+              segments: const [
+                ButtonSegment(
+                  value: _LocalDbMode.createNew,
+                  icon: Icon(Icons.add_circle_outline_rounded, size: 16),
+                  label: Text('Create New'),
+                ),
+                ButtonSegment(
+                  value: _LocalDbMode.openExisting,
+                  icon: Icon(Icons.folder_open_rounded, size: 16),
+                  label: Text('Open File'),
+                ),
+                ButtonSegment(
+                  value: _LocalDbMode.inMemory,
+                  icon: Icon(Icons.memory_rounded, size: 16),
+                  label: Text('In-Memory'),
+                ),
+              ],
+              selected: {_localDbMode},
+              onSelectionChanged: (selection) {
+                final next = selection.first;
+                setState(() {
+                  _localDbMode = next;
+                  _testMessage = null;
+                  _localFileNotice = null;
+                  if (next == _LocalDbMode.createNew) {
+                    if (_sqlitePathCtrl.text.trim().isEmpty ||
+                        _sqlitePathCtrl.text.trim() == ':memory:') {
+                      _customCreatePath = false;
+                      _syncCreateFilePathFromName();
+                    }
+                  } else if (next == _LocalDbMode.openExisting) {
+                    if (_sqlitePathCtrl.text.trim() == ':memory:') {
+                      _sqlitePathCtrl.clear();
+                    }
+                  } else {
+                    _sqlitePathCtrl.text = ':memory:';
+                  }
+                });
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_localDbMode == _LocalDbMode.createNew) ...[
+            TextFormField(
+              key: const Key('new_db_filename_field'),
+              controller: _newDbFileNameCtrl,
+              decoration: InputDecoration(
+                labelText: 'New ${_engine.label} File Name',
+                hintText: isDuck ? 'analytics.duckdb' : 'my_database.db',
+                helperText: 'Auto-appends $extLabel if omitted',
+              ),
+              onChanged: (value) {
+                setState(() {
+                  _customCreatePath = false;
+                  _syncCreateFilePathFromName();
+                });
+              },
+              validator:
+                  (v) =>
+                      (_localDbMode == _LocalDbMode.createNew &&
+                              _sqlitePathCtrl.text.trim().isEmpty &&
+                              (v == null || v.trim().isEmpty))
+                          ? 'File name is required'
+                          : null,
+            ),
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    key: const Key('sqlite_path_field'),
+                    controller: _sqlitePathCtrl,
+                    style: const TextStyle(
+                      fontFamily: DbDeckTheme.monoFontFamily,
+                      fontSize: 12,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: 'Destination File Path',
+                      hintText:
+                          isDuck
+                              ? '/path/to/analytics.duckdb'
+                              : '/path/to/app.db',
+                    ),
+                    onChanged: (_) {
+                      setState(() {
+                        _customCreatePath = true;
+                      });
+                    },
+                    validator: (v) {
+                      if (_localDbMode != _LocalDbMode.createNew) return null;
+                      final trimmed = v?.trim() ?? '';
+                      if (trimmed.isEmpty || trimmed == ':memory:') {
+                        return 'Enter a file path for the new database';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
+                if (!LocalDbStorage.isMobile ||
+                    widget.onPickNewDbPath != null) ...[
+                  const SizedBox(width: 10),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: OutlinedButton.icon(
+                      key: const Key('create_db_save_as_btn'),
+                      onPressed: _pickNewDatabaseSaveLocation,
+                      icon: const Icon(Icons.save_as_outlined, size: 17),
+                      label: const Text('Save As...'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (targetExists)
+              Container(
+                key: const Key('create_db_exists_warning'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: c.warningSoft,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: c.warning.withValues(alpha: 0.35)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 16,
+                      color: c.warning,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'A file already exists at this path — connecting will open the existing database without overwriting it.',
+                        style: TextStyle(fontSize: 11.5, color: c.warning),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Text(
+                LocalDbStorage.isMobile
+                    ? 'Stored in DBDeck persistent workspace (full WAL & offline support). Export a copy anytime from Backup & Restore.'
+                    : 'Creates a new ${_engine.label} database file (and missing folders) when you connect.',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.35,
+                  color: c.textSecondary,
+                ),
+              ),
+          ] else if (_localDbMode == _LocalDbMode.openExisting) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    key: const Key('sqlite_path_field'),
+                    controller: _sqlitePathCtrl,
+                    style: const TextStyle(
+                      fontFamily: DbDeckTheme.monoFontFamily,
+                      fontSize: 12,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: 'Existing ${_engine.label} File Path',
+                      hintText:
+                          isDuck
+                              ? '/path/to/analytics.duckdb'
+                              : '/path/to/app.db',
+                    ),
+                    validator: (v) {
+                      if (_localDbMode != _LocalDbMode.openExisting) {
+                        return null;
+                      }
+                      final trimmed = v?.trim() ?? '';
+                      if (trimmed.isEmpty || trimmed == ':memory:') {
+                        return 'Choose or enter an existing database file path';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: OutlinedButton.icon(
+                    key: const Key('open_db_choose_file_btn'),
+                    onPressed: _pickSqliteFile,
+                    icon: const Icon(Icons.folder_open_rounded, size: 17),
+                    label: const Text('Choose File'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            CheckboxListTile(
+              key: const Key('open_db_import_workspace_checkbox'),
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: _importPickedToWorkspace,
+              onChanged:
+                  (v) => setState(() => _importPickedToWorkspace = v ?? false),
+              title: Text(
+                'Import picked file into DBDeck persistent workspace',
+                style: TextStyle(fontSize: 12, color: c.textPrimary),
+              ),
+              subtitle: Text(
+                LocalDbStorage.isMobile
+                    ? 'Recommended on Android/iOS so edits persist safely outside temporary file-picker caches.'
+                    : 'Keep unchecked to open and edit the file directly in its original folder.',
+                style: TextStyle(fontSize: 11, color: c.textMuted),
+              ),
+            ),
+            if (_localFileNotice != null) ...[
+              const SizedBox(height: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: c.accentSoft,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  _localFileNotice!,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: c.accent,
+                  ),
+                ),
+              ),
+            ],
+          ] else ...[
+            Container(
+              key: const Key('in_memory_info_card'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: c.border),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.memory_rounded, size: 18, color: c.accent),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Runs a temporary in-memory ${_engine.label} database (:memory:). Data stays in RAM and is cleared on disconnect — use Backup & Restore to save a $extLabel snapshot or .sql dump anytime.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: c.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.deckColors;
@@ -939,37 +1418,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                     ),
                     const SizedBox(height: 14),
                     if (_engine.isFileBased) ...[
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _sqlitePathCtrl,
-                              decoration: InputDecoration(
-                                labelText:
-                                    _engine == DbEngineKind.duckDb
-                                        ? 'DuckDB File Path (or :memory:)'
-                                        : 'SQLite File Path (or :memory:)',
-                                hintText:
-                                    _engine == DbEngineKind.duckDb
-                                        ? '/path/to/analytics.duckdb or :memory:'
-                                        : '/path/to/app.db or :memory:',
-                              ),
-                              validator:
-                                  (v) =>
-                                      (v == null || v.trim().isEmpty)
-                                          ? 'Required'
-                                          : null,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          OutlinedButton.icon(
-                            onPressed: _pickSqliteFile,
-                            icon: const Icon(Icons.folder_open_rounded, size: 17),
-                            label: const Text('Choose File'),
-                          ),
-                        ],
-                      ),
+                      _buildLocalFileDatabaseSection(c),
                     ] else ...[
                       Row(
                         children: [

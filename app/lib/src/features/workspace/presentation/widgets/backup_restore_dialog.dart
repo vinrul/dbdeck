@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../core/services/local_db_storage.dart';
 import '../../../../core/theme/dbdeck_theme.dart';
 import '../../models/workspace_models.dart';
 
@@ -58,6 +59,8 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
   bool _runningBackup = false;
   BackupReportModel? _backupReport;
   String? _backupError;
+  String? _exportCopyMessage;
+  bool _exportingCopy = false;
 
   // Restore state
   final TextEditingController _restorePathCtrl = TextEditingController();
@@ -87,6 +90,19 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
     }
 
     _outputPathCtrl = TextEditingController(text: _defaultOutputPath());
+    _resolvePersistentBackupDir();
+  }
+
+  Future<void> _resolvePersistentBackupDir() async {
+    final dir = await LocalDbStorage.getDefaultBackupsDir();
+    if (!mounted) return;
+    final sep = Platform.pathSeparator;
+    final current = _outputPathCtrl.text.trim();
+    if (current.startsWith(Directory.systemTemp.path)) {
+      setState(() {
+        _outputPathCtrl.text = '${dir.path}$sep${_suggestedFileName()}';
+      });
+    }
   }
 
   @override
@@ -134,6 +150,9 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
     if (_mode == DbBackupMode.sqliteBinary) {
       return '${base}_$ts.db';
     }
+    if (_mode == DbBackupMode.duckDbBinary) {
+      return '${base}_$ts.duckdb';
+    }
     return _compressGzip ? '${base}_$ts.sql.gz' : '${base}_$ts.sql';
   }
 
@@ -150,16 +169,17 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
       return;
     }
     var stripped = current;
-    for (final ext in const ['.sql.gz', '.sql', '.db']) {
+    for (final ext in const ['.sql.gz', '.sql', '.duckdb', '.db']) {
       if (stripped.toLowerCase().endsWith(ext)) {
         stripped = stripped.substring(0, stripped.length - ext.length);
         break;
       }
     }
-    final nextExt =
-        _mode == DbBackupMode.sqliteBinary
-            ? '.db'
-            : (_compressGzip ? '.sql.gz' : '.sql');
+    final nextExt = switch (_mode) {
+      DbBackupMode.sqliteBinary => '.db',
+      DbBackupMode.duckDbBinary => '.duckdb',
+      _ => _compressGzip ? '.sql.gz' : '.sql',
+    };
     _outputPathCtrl.text = '$stripped$nextExt';
   }
 
@@ -174,6 +194,38 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
             );
     if (chosen != null && chosen.trim().isNotEmpty && mounted) {
       setState(() => _outputPathCtrl.text = chosen.trim());
+    }
+  }
+
+  Future<void> _exportBackupCopy() async {
+    final report = _backupReport;
+    if (report == null) return;
+    setState(() {
+      _exportingCopy = true;
+      _exportCopyMessage = null;
+      _backupError = null;
+    });
+    try {
+      final fileName = report.outputPath.split(RegExp(r'[\\/]')).last;
+      final saved = await LocalDbStorage.exportFileToUserLocation(
+        sourcePath: report.outputPath,
+        suggestedFileName:
+            fileName.isNotEmpty ? fileName : _suggestedFileName(),
+        dialogTitle: 'Export Copy of Backup',
+      );
+      if (!mounted) return;
+      setState(() {
+        _exportingCopy = false;
+        if (saved != null) {
+          _exportCopyMessage = 'Exported copy to $saved';
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _exportingCopy = false;
+        _backupError = 'Export copy failed: $e';
+      });
     }
   }
 
@@ -196,7 +248,7 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
         includeDropTable: _includeDropTable,
         wrapInTransaction: _wrapInTransaction,
         disableFkChecks: _disableFkChecks,
-        compressGzip: _mode != DbBackupMode.sqliteBinary && _compressGzip,
+        compressGzip: !_mode.isBinarySnapshot && _compressGzip,
         batchSize: _batchSize,
         outputPath: path,
       );
@@ -222,7 +274,7 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
     } else {
       final res = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: const ['sql', 'gz', 'db'],
+        allowedExtensions: const ['sql', 'gz', 'db', 'duckdb', 'ddb'],
       );
       chosen = res?.files.firstOrNull?.path;
     }
@@ -380,8 +432,10 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
       DbBackupMode.dataOnly,
       if (widget.session.engine == DbEngineKind.sqlite)
         DbBackupMode.sqliteBinary,
+      if (widget.session.engine == DbEngineKind.duckDb)
+        DbBackupMode.duckDbBinary,
     ];
-    final isLogical = _mode != DbBackupMode.sqliteBinary;
+    final isLogical = !_mode.isBinarySnapshot;
     final canStart =
         !_runningBackup &&
         _outputPathCtrl.text.trim().isNotEmpty &&
@@ -480,6 +534,7 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                         const SizedBox(height: 8),
                         Wrap(
                           spacing: 8,
+                          runSpacing: 6,
                           children: [
                             OutlinedButton.icon(
                               onPressed: () {
@@ -495,7 +550,24 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                                 visualDensity: VisualDensity.compact,
                               ),
                             ),
-                            if (_mode != DbBackupMode.sqliteBinary)
+                            OutlinedButton.icon(
+                              key: const Key('backup_export_copy_btn'),
+                              onPressed:
+                                  _exportingCopy ? null : _exportBackupCopy,
+                              icon: const Icon(
+                                Icons.ios_share_rounded,
+                                size: 14,
+                              ),
+                              label: Text(
+                                _exportingCopy
+                                    ? 'Exporting...'
+                                    : 'Export / Save Copy...',
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ),
+                            if (!_mode.isBinarySnapshot)
                               FilledButton.tonalIcon(
                                 onPressed: () {
                                   final path = _backupReport!.outputPath;
@@ -516,6 +588,17 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                               ),
                           ],
                         ),
+                        if (_exportCopyMessage != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            _exportCopyMessage!,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: c.success,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -763,18 +846,28 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      key: const Key('backup_choose_path_btn'),
-                      onPressed: _runningBackup ? null : _pickSaveLocation,
-                      icon: const Icon(Icons.folder_open_rounded, size: 16),
-                      label: const Text('Save As...'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(44, 42),
+                    if (!LocalDbStorage.isMobile ||
+                        widget.onPickSavePath != null) ...[
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        key: const Key('backup_choose_path_btn'),
+                        onPressed: _runningBackup ? null : _pickSaveLocation,
+                        icon: const Icon(Icons.folder_open_rounded, size: 16),
+                        label: const Text('Save As...'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(44, 42),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
+                if (LocalDbStorage.isMobile) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Saved to DBDeck persistent backups first; tap "Export / Save Copy..." afterward to copy it to Downloads, Drive, or Files.',
+                    style: TextStyle(fontSize: 11.5, color: c.textMuted),
+                  ),
+                ],
               ],
             ),
           ),
@@ -830,7 +923,7 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
         !_runningRestore &&
         !isReadMode &&
         preview != null &&
-        !preview.isSqliteBinary &&
+        !preview.isBinarySnapshot &&
         (!isProd || _confirmProdRestore);
 
     return Column(
@@ -935,7 +1028,11 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                               c,
                               preview.isSqliteBinary
                                   ? 'SQLITE BINARY'
-                                  : (preview.isGzip ? 'GZIP SQL' : 'PLAIN SQL'),
+                                  : (preview.isDuckDbBinary
+                                      ? 'DUCKDB BINARY'
+                                      : (preview.isGzip
+                                          ? 'GZIP SQL'
+                                          : 'PLAIN SQL')),
                               c.accent,
                               c.accentSoft,
                             ),
@@ -979,7 +1076,7 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                       ],
                     ),
                   ),
-                  if (isProd && !preview.isSqliteBinary) ...[
+                  if (isProd && !preview.isBinarySnapshot) ...[
                     const SizedBox(height: 10),
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,

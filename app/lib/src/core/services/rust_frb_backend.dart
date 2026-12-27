@@ -1134,6 +1134,7 @@ class RustFrbBackend implements DbDeckBackend {
           DbBackupMode.structureOnly => dto.BackupModeDto.structureOnly,
           DbBackupMode.dataOnly => dto.BackupModeDto.dataOnly,
           DbBackupMode.sqliteBinary => dto.BackupModeDto.sqliteBinary,
+          DbBackupMode.duckDbBinary => dto.BackupModeDto.duckDbBinary,
         },
         includeDropTable: config.includeDropTable,
         wrapInTransaction: config.wrapInTransaction,
@@ -1163,6 +1164,7 @@ class RustFrbBackend implements DbDeckBackend {
       fileSizeBytes: p.fileSizeBytes.toInt(),
       isGzip: p.isGzip,
       isSqliteBinary: p.isSqliteBinary,
+      isDuckDbBinary: p.isDuckdbBinary,
       headerPreview: p.headerPreview,
       detectedEngine: p.detectedEngine,
     );
@@ -1324,6 +1326,7 @@ class RustFrbBackend implements DbDeckBackend {
       username: p.username,
       password: p.password,
       filePath: p.filePath,
+      createIfMissing: p.createIfMissing,
       sslMode: switch (p.sslMode) {
         DbSslMode.disable => dto.SslModeDto.disable,
         DbSslMode.prefer => dto.SslModeDto.prefer,

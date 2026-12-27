@@ -2927,6 +2927,7 @@ impl SseDecode for crate::api::dto::BackupFilePreviewDto {
         let mut var_fileSizeBytes = <u64>::sse_decode(deserializer);
         let mut var_isGzip = <bool>::sse_decode(deserializer);
         let mut var_isSqliteBinary = <bool>::sse_decode(deserializer);
+        let mut var_isDuckdbBinary = <bool>::sse_decode(deserializer);
         let mut var_headerPreview = <String>::sse_decode(deserializer);
         let mut var_detectedEngine = <Option<String>>::sse_decode(deserializer);
         return crate::api::dto::BackupFilePreviewDto {
@@ -2934,6 +2935,7 @@ impl SseDecode for crate::api::dto::BackupFilePreviewDto {
             file_size_bytes: var_fileSizeBytes,
             is_gzip: var_isGzip,
             is_sqlite_binary: var_isSqliteBinary,
+            is_duckdb_binary: var_isDuckdbBinary,
             header_preview: var_headerPreview,
             detected_engine: var_detectedEngine,
         };
@@ -2949,6 +2951,7 @@ impl SseDecode for crate::api::dto::BackupModeDto {
             1 => crate::api::dto::BackupModeDto::StructureOnly,
             2 => crate::api::dto::BackupModeDto::DataOnly,
             3 => crate::api::dto::BackupModeDto::SqliteBinary,
+            4 => crate::api::dto::BackupModeDto::DuckDbBinary,
             _ => unreachable!("Invalid variant for BackupModeDto: {}", inner),
         };
     }
@@ -3118,6 +3121,7 @@ impl SseDecode for crate::api::dto::ConnectionConfigDto {
         let mut var_username = <Option<String>>::sse_decode(deserializer);
         let mut var_password = <Option<String>>::sse_decode(deserializer);
         let mut var_filePath = <Option<String>>::sse_decode(deserializer);
+        let mut var_createIfMissing = <Option<bool>>::sse_decode(deserializer);
         let mut var_sslMode = <crate::api::dto::SslModeDto>::sse_decode(deserializer);
         let mut var_sshTunnel =
             <Option<crate::api::dto::SshTunnelConfigDto>>::sse_decode(deserializer);
@@ -3134,6 +3138,7 @@ impl SseDecode for crate::api::dto::ConnectionConfigDto {
             username: var_username,
             password: var_password,
             file_path: var_filePath,
+            create_if_missing: var_createIfMissing,
             ssl_mode: var_sslMode,
             ssh_tunnel: var_sshTunnel,
             access_mode: var_accessMode,
@@ -4669,6 +4674,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::dto::BackupFilePreviewDto {
             self.file_size_bytes.into_into_dart().into_dart(),
             self.is_gzip.into_into_dart().into_dart(),
             self.is_sqlite_binary.into_into_dart().into_dart(),
+            self.is_duckdb_binary.into_into_dart().into_dart(),
             self.header_preview.into_into_dart().into_dart(),
             self.detected_engine.into_into_dart().into_dart(),
         ]
@@ -4694,6 +4700,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::dto::BackupModeDto {
             Self::StructureOnly => 1.into_dart(),
             Self::DataOnly => 2.into_dart(),
             Self::SqliteBinary => 3.into_dart(),
+            Self::DuckDbBinary => 4.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -4912,6 +4919,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::dto::ConnectionConfigDto {
             self.username.into_into_dart().into_dart(),
             self.password.into_into_dart().into_dart(),
             self.file_path.into_into_dart().into_dart(),
+            self.create_if_missing.into_into_dart().into_dart(),
             self.ssl_mode.into_into_dart().into_dart(),
             self.ssh_tunnel.into_into_dart().into_dart(),
             self.access_mode.into_into_dart().into_dart(),
@@ -6033,6 +6041,7 @@ impl SseEncode for crate::api::dto::BackupFilePreviewDto {
         <u64>::sse_encode(self.file_size_bytes, serializer);
         <bool>::sse_encode(self.is_gzip, serializer);
         <bool>::sse_encode(self.is_sqlite_binary, serializer);
+        <bool>::sse_encode(self.is_duckdb_binary, serializer);
         <String>::sse_encode(self.header_preview, serializer);
         <Option<String>>::sse_encode(self.detected_engine, serializer);
     }
@@ -6047,6 +6056,7 @@ impl SseEncode for crate::api::dto::BackupModeDto {
                 crate::api::dto::BackupModeDto::StructureOnly => 1,
                 crate::api::dto::BackupModeDto::DataOnly => 2,
                 crate::api::dto::BackupModeDto::SqliteBinary => 3,
+                crate::api::dto::BackupModeDto::DuckDbBinary => 4,
                 _ => {
                     unimplemented!("");
                 }
@@ -6164,6 +6174,7 @@ impl SseEncode for crate::api::dto::ConnectionConfigDto {
         <Option<String>>::sse_encode(self.username, serializer);
         <Option<String>>::sse_encode(self.password, serializer);
         <Option<String>>::sse_encode(self.file_path, serializer);
+        <Option<bool>>::sse_encode(self.create_if_missing, serializer);
         <crate::api::dto::SslModeDto>::sse_encode(self.ssl_mode, serializer);
         <Option<crate::api::dto::SshTunnelConfigDto>>::sse_encode(self.ssh_tunnel, serializer);
         <crate::api::dto::AccessModeDto>::sse_encode(self.access_mode, serializer);

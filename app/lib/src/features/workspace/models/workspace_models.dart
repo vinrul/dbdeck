@@ -223,6 +223,7 @@ class ConnectionProfile {
     this.username,
     this.password,
     this.filePath,
+    this.createIfMissing = true,
     this.sslMode = DbSslMode.prefer,
     this.sshTunnel,
     this.accessMode = DbAccessMode.full,
@@ -239,6 +240,7 @@ class ConnectionProfile {
   final String? username;
   final String? password;
   final String? filePath;
+  final bool createIfMissing;
   final DbSslMode sslMode;
   final SshTunnelProfile? sshTunnel;
   final DbAccessMode accessMode;
@@ -261,6 +263,7 @@ class ConnectionProfile {
     String? username,
     String? password,
     String? filePath,
+    bool? createIfMissing,
     DbSslMode? sslMode,
     SshTunnelProfile? sshTunnel,
     DbAccessMode? accessMode,
@@ -277,6 +280,7 @@ class ConnectionProfile {
       username: username ?? this.username,
       password: password ?? this.password,
       filePath: filePath ?? this.filePath,
+      createIfMissing: createIfMissing ?? this.createIfMissing,
       sslMode: sslMode ?? this.sslMode,
       sshTunnel: sshTunnel ?? this.sshTunnel,
       accessMode: accessMode ?? this.accessMode,
@@ -295,6 +299,7 @@ class ConnectionProfile {
     'database': database,
     'username': username,
     'filePath': filePath,
+    'createIfMissing': createIfMissing,
     'sslMode': sslMode.name,
     'sshTunnel': sshTunnel?.toSafeMetadataJson(),
     'accessMode': accessMode.name,
@@ -333,6 +338,7 @@ class ConnectionProfile {
       database: json['database'] as String?,
       username: json['username'] as String?,
       filePath: json['filePath'] as String?,
+      createIfMissing: json['createIfMissing'] as bool? ?? true,
       sslMode: DbSslMode.values.firstWhere(
         (e) => e.name == json['sslMode'],
         orElse: () => DbSslMode.prefer,
@@ -1158,13 +1164,18 @@ enum DbBackupMode {
   structureAndData,
   structureOnly,
   dataOnly,
-  sqliteBinary;
+  sqliteBinary,
+  duckDbBinary;
+
+  bool get isBinarySnapshot =>
+      this == DbBackupMode.sqliteBinary || this == DbBackupMode.duckDbBinary;
 
   String get label => switch (this) {
     DbBackupMode.structureAndData => 'Structure + Data',
     DbBackupMode.structureOnly => 'Structure Only',
     DbBackupMode.dataOnly => 'Data Only',
     DbBackupMode.sqliteBinary => 'SQLite Binary (.db)',
+    DbBackupMode.duckDbBinary => 'DuckDB Binary (.duckdb)',
   };
 
   String get description => switch (this) {
@@ -1176,6 +1187,8 @@ enum DbBackupMode {
       'Batched INSERT statements only (for seeding or restoring data)',
     DbBackupMode.sqliteBinary =>
       'Online SQLite physical snapshot via VACUUM INTO (.db)',
+    DbBackupMode.duckDbBinary =>
+      'Standalone DuckDB binary database snapshot (.duckdb)',
   };
 }
 
@@ -1231,6 +1244,7 @@ class BackupFilePreviewModel {
     required this.fileSizeBytes,
     required this.isGzip,
     required this.isSqliteBinary,
+    this.isDuckDbBinary = false,
     required this.headerPreview,
     this.detectedEngine,
   });
@@ -1239,8 +1253,11 @@ class BackupFilePreviewModel {
   final int fileSizeBytes;
   final bool isGzip;
   final bool isSqliteBinary;
+  final bool isDuckDbBinary;
   final String headerPreview;
   final String? detectedEngine;
+
+  bool get isBinarySnapshot => isSqliteBinary || isDuckDbBinary;
 }
 
 class RestoreReportModel {

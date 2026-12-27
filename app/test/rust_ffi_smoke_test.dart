@@ -189,6 +189,108 @@ void main() {
       );
 
       await backend.disconnectSession(rwSession.sessionId);
+
+      // Verify creating new SQLite & DuckDB files on disk + createIfMissing=false guard + DuckDB binary snapshot
+      final tmpDir = await Directory.systemTemp.createTemp('dbdeck_ffi_file_');
+      try {
+        final missingPath =
+            '${tmpDir.path}${Platform.pathSeparator}does_not_exist.db';
+        await expectLater(
+          backend.connectDatabase(
+            ConnectionProfile(
+              id: 'ffi_missing_sqlite',
+              name: 'Missing SQLite',
+              engine: DbEngineKind.sqlite,
+              filePath: missingPath,
+              createIfMissing: false,
+            ),
+          ),
+          throwsA(anything),
+        );
+        expect(File(missingPath).existsSync(), isFalse);
+
+        final newSqlitePath =
+            '${tmpDir.path}${Platform.pathSeparator}sub${Platform.pathSeparator}created.db';
+        final createdSqlite = await backend.connectDatabase(
+          ConnectionProfile(
+            id: 'ffi_new_sqlite',
+            name: 'New File SQLite',
+            engine: DbEngineKind.sqlite,
+            filePath: newSqlitePath,
+            createIfMissing: true,
+            accessMode: DbAccessMode.full,
+          ),
+        );
+        expect(File(newSqlitePath).existsSync(), isTrue);
+        await backend.executeQuery(
+          sessionId: createdSqlite.sessionId,
+          sql: 'CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)',
+        );
+        await backend.executeQuery(
+          sessionId: createdSqlite.sessionId,
+          sql: "INSERT INTO t VALUES (1, 'saved_on_disk')",
+        );
+        await backend.disconnectSession(createdSqlite.sessionId);
+
+        final reopenedSqlite = await backend.connectDatabase(
+          ConnectionProfile(
+            id: 'ffi_reopen_sqlite',
+            name: 'Reopen SQLite',
+            engine: DbEngineKind.sqlite,
+            filePath: newSqlitePath,
+            createIfMissing: false,
+            accessMode: DbAccessMode.read,
+          ),
+        );
+        final persisted = await backend.executeQuery(
+          sessionId: reopenedSqlite.sessionId,
+          sql: 'SELECT v FROM t WHERE id = 1',
+        );
+        expect(persisted.rows.first.first.displayText, 'saved_on_disk');
+        await backend.disconnectSession(reopenedSqlite.sessionId);
+
+        // DuckDB: create new file + snapshot binary export
+        final newDuckPath =
+            '${tmpDir.path}${Platform.pathSeparator}duck${Platform.pathSeparator}analytics.duckdb';
+        final createdDuck = await backend.connectDatabase(
+          ConnectionProfile(
+            id: 'ffi_new_duck',
+            name: 'New File DuckDB',
+            engine: DbEngineKind.duckDb,
+            filePath: newDuckPath,
+            createIfMissing: true,
+            accessMode: DbAccessMode.full,
+          ),
+        );
+        await backend.executeQuery(
+          sessionId: createdDuck.sessionId,
+          sql: 'CREATE TABLE kpis (k VARCHAR, v DOUBLE)',
+        );
+        await backend.executeQuery(
+          sessionId: createdDuck.sessionId,
+          sql: "INSERT INTO kpis VALUES ('revenue', 42.5)",
+        );
+
+        final duckSnapshotPath =
+            '${tmpDir.path}${Platform.pathSeparator}exported.duckdb';
+        final snapReport = await backend.backupDatabase(
+          sessionId: createdDuck.sessionId,
+          config: BackupConfigModel(
+            mode: DbBackupMode.duckDbBinary,
+            compressGzip: false,
+            outputPath: duckSnapshotPath,
+          ),
+        );
+        expect(snapReport.bytesWritten, greaterThan(0));
+        final duckPreview = await backend.inspectBackupFile(duckSnapshotPath);
+        expect(duckPreview.isDuckDbBinary, isTrue);
+        expect(duckPreview.detectedEngine, 'DuckDB');
+        await backend.disconnectSession(createdDuck.sessionId);
+      } finally {
+        if (tmpDir.existsSync()) {
+          await tmpDir.delete(recursive: true);
+        }
+      }
     },
   );
 }

@@ -57,9 +57,12 @@ impl DatabaseDriver for SqliteDriver {
         let path = config
             .file_path
             .clone()
-            .unwrap_or_else(|| ":memory:".to_string());
+            .unwrap_or_else(|| ":memory:".to_string())
+            .trim()
+            .to_string();
         let access_mode = config.access_mode;
         let is_read_only = access_mode == AccessMode::Read;
+        let create_if_missing = config.should_create_if_missing();
         let seed_demo = config
             .options
             .get("seed_demo")
@@ -68,30 +71,71 @@ impl DatabaseDriver for SqliteDriver {
 
         let (conn, os_read_only) =
             tokio::task::spawn_blocking(move || -> DbResult<(Connection, bool)> {
-                let (conn, os_ro) = if path == ":memory:" {
+                let (conn, os_ro, created_new) = if path == ":memory:" || path.is_empty() {
                     (
                         Connection::open_in_memory().map_err(|e| {
                             DbError::ConnectionFailed(format!("SQLite open failed: {e}"))
                         })?,
                         false,
+                        false,
                     )
                 } else {
+                    let fs_path = std::path::Path::new(&path);
+                    if fs_path.is_dir() {
+                        return Err(DbError::ConnectionFailed(format!(
+                            "SQLite path points to a directory, not a database file: {path}"
+                        )));
+                    }
+
+                    let existed_before = fs_path.exists();
+                    if !existed_before && !create_if_missing {
+                        return Err(DbError::ConnectionFailed(format!(
+                            "SQLite database file not found: {path}. Choose an existing file or switch to 'Create New File'."
+                        )));
+                    }
+
+                    if !existed_before && create_if_missing {
+                        if let Some(parent) = fs_path.parent() {
+                            if !parent.as_os_str().is_empty() {
+                                std::fs::create_dir_all(parent).map_err(|e| {
+                                    DbError::ConnectionFailed(format!(
+                                        "Failed to create directory '{}' for new SQLite database: {e}",
+                                        parent.display()
+                                    ))
+                                })?;
+                            }
+                        }
+                    }
+
+                    let rw_flags = if create_if_missing {
+                        OpenFlags::SQLITE_OPEN_READ_WRITE
+                            | OpenFlags::SQLITE_OPEN_CREATE
+                            | OpenFlags::SQLITE_OPEN_URI
+                            | OpenFlags::SQLITE_OPEN_NO_MUTEX
+                    } else {
+                        OpenFlags::SQLITE_OPEN_READ_WRITE
+                            | OpenFlags::SQLITE_OPEN_URI
+                            | OpenFlags::SQLITE_OPEN_NO_MUTEX
+                    };
+
                     // Open read-write when permitted by the OS so live mode elevation
                     // (Read -> ReadWrite/Full) works smoothly; fall back to OS read-only
                     // if the file itself is read-only and Read mode was requested.
-                    match Connection::open(&path) {
-                        Ok(c) => (c, false),
-                        Err(rw_err) if is_read_only => {
+                    match Connection::open_with_flags(&path, rw_flags) {
+                        Ok(c) => (c, false, !existed_before),
+                        Err(rw_err) if is_read_only && existed_before => {
                             let c = Connection::open_with_flags(
                                 &path,
-                                OpenFlags::SQLITE_OPEN_READ_ONLY,
+                                OpenFlags::SQLITE_OPEN_READ_ONLY
+                                    | OpenFlags::SQLITE_OPEN_URI
+                                    | OpenFlags::SQLITE_OPEN_NO_MUTEX,
                             )
                             .map_err(|e| {
                                 DbError::ConnectionFailed(format!(
                                     "SQLite open failed: {e} (rw error: {rw_err})"
                                 ))
                             })?;
-                            (c, true)
+                            (c, true, false)
                         }
                         Err(e) => {
                             return Err(DbError::ConnectionFailed(format!(
@@ -104,6 +148,12 @@ impl DatabaseDriver for SqliteDriver {
                 conn.busy_timeout(std::time::Duration::from_secs(5))
                     .map_err(|e| DbError::ConnectionFailed(e.to_string()))?;
                 let _ = conn.execute_batch("PRAGMA foreign_keys = ON;");
+
+                // Flush a valid SQLite 3 header immediately on brand-new files so the file
+                // exists on disk as a real SQLite database even before creating tables.
+                if created_new && !os_ro {
+                    let _ = conn.execute_batch("PRAGMA user_version = 0;");
+                }
 
                 if seed_demo {
                     seed_demo_database(&conn)

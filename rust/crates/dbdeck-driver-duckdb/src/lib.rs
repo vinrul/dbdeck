@@ -58,24 +58,70 @@ impl DatabaseDriver for DuckDbDriver {
         let path = config
             .file_path
             .clone()
-            .unwrap_or_else(|| ":memory:".to_string());
+            .unwrap_or_else(|| ":memory:".to_string())
+            .trim()
+            .to_string();
         let access_mode = config.access_mode;
         let is_read_only = access_mode == AccessMode::Read;
+        let create_if_missing = config.should_create_if_missing();
 
         let (conn, os_read_only) =
             tokio::task::spawn_blocking(move || -> DbResult<(Connection, bool)> {
-                if path == ":memory:" || path.trim().is_empty() {
+                if path == ":memory:" || path.is_empty() {
                     let conn = Connection::open_in_memory().map_err(|e| {
                         DbError::ConnectionFailed(format!("DuckDB in-memory open failed: {e}"))
                     })?;
                     return Ok((conn, false));
                 }
 
+                let fs_path = std::path::Path::new(&path);
+                if fs_path.is_dir() {
+                    return Err(DbError::ConnectionFailed(format!(
+                        "DuckDB path points to a directory, not a database file: {path}"
+                    )));
+                }
+
+                let existed_before = fs_path.exists();
+                if !existed_before && !create_if_missing {
+                    return Err(DbError::ConnectionFailed(format!(
+                        "DuckDB database file not found: {path}. Choose an existing file or switch to 'Create New File'."
+                    )));
+                }
+
+                let mut replaced_empty_stub = false;
+                if create_if_missing {
+                    if let Some(parent) = fs_path.parent() {
+                        if !parent.as_os_str().is_empty() {
+                            std::fs::create_dir_all(parent).map_err(|e| {
+                                DbError::ConnectionFailed(format!(
+                                    "Failed to create directory '{}' for new DuckDB database: {e}",
+                                    parent.display()
+                                ))
+                            })?;
+                        }
+                    }
+                    // Guard against 0-byte placeholder files (e.g. from OS save pickers):
+                    // DuckDB rejects 0-byte existing files as invalid headers.
+                    if existed_before
+                        && std::fs::metadata(fs_path)
+                            .map(|m| m.len() == 0)
+                            .unwrap_or(false)
+                    {
+                        let _ = std::fs::remove_file(fs_path);
+                        replaced_empty_stub = true;
+                    }
+                }
+
                 // Prefer read-write open when permitted so live mode switching works smoothly;
                 // fall back to read-only config when opening a read-only file in Read mode.
                 match Connection::open(&path) {
-                    Ok(c) => Ok((c, false)),
-                    Err(rw_err) if is_read_only => {
+                    Ok(c) => {
+                        if !existed_before || replaced_empty_stub {
+                            let _ = c.execute_batch("CHECKPOINT;");
+                        }
+                        Ok((c, false))
+                    }
+                    Err(rw_err) if is_read_only && existed_before => {
                         let cfg = Config::default()
                             .access_mode(DuckAccessMode::ReadOnly)
                             .map_err(|e| DbError::ConnectionFailed(e.to_string()))?;

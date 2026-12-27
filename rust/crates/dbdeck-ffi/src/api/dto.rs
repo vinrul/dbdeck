@@ -213,6 +213,9 @@ pub struct ConnectionConfigDto {
     pub username: Option<String>,
     pub password: Option<String>,
     pub file_path: Option<String>,
+    /// When `false`, file-based engines (SQLite / DuckDB) refuse to auto-create
+    /// a missing file on disk. Defaults to `true` when omitted.
+    pub create_if_missing: Option<bool>,
     pub ssl_mode: SslModeDto,
     pub ssh_tunnel: Option<SshTunnelConfigDto>,
     pub access_mode: AccessModeDto,
@@ -221,6 +224,13 @@ pub struct ConnectionConfigDto {
 
 impl From<ConnectionConfigDto> for ConnectionConfig {
     fn from(v: ConnectionConfigDto) -> Self {
+        let mut options = BTreeMap::new();
+        if let Some(create_flag) = v.create_if_missing {
+            options.insert(
+                "create_if_missing".to_string(),
+                if create_flag { "true" } else { "false" }.to_string(),
+            );
+        }
         Self {
             id: if v.id.is_empty() {
                 uuid::Uuid::new_v4().to_string()
@@ -240,7 +250,7 @@ impl From<ConnectionConfigDto> for ConnectionConfig {
             ssh_tunnel: v.ssh_tunnel.map(Into::into),
             access_mode: v.access_mode.into(),
             connect_timeout_secs: v.connect_timeout_secs.max(5),
-            options: BTreeMap::new(),
+            options,
         }
     }
 }
@@ -1185,6 +1195,7 @@ pub enum BackupModeDto {
     StructureOnly,
     DataOnly,
     SqliteBinary,
+    DuckDbBinary,
 }
 
 impl From<BackupModeDto> for BackupMode {
@@ -1194,6 +1205,7 @@ impl From<BackupModeDto> for BackupMode {
             BackupModeDto::StructureOnly => Self::StructureOnly,
             BackupModeDto::DataOnly => Self::DataOnly,
             BackupModeDto::SqliteBinary => Self::SqliteBinary,
+            BackupModeDto::DuckDbBinary => Self::DuckDbBinary,
         }
     }
 }
@@ -1260,6 +1272,7 @@ pub struct BackupFilePreviewDto {
     pub file_size_bytes: u64,
     pub is_gzip: bool,
     pub is_sqlite_binary: bool,
+    pub is_duckdb_binary: bool,
     pub header_preview: String,
     pub detected_engine: Option<String>,
 }
@@ -1271,6 +1284,7 @@ impl From<BackupFilePreview> for BackupFilePreviewDto {
             file_size_bytes: p.file_size_bytes,
             is_gzip: p.is_gzip,
             is_sqlite_binary: p.is_sqlite_binary,
+            is_duckdb_binary: p.is_duckdb_binary,
             header_preview: p.header_preview,
             detected_engine: p.detected_engine,
         }

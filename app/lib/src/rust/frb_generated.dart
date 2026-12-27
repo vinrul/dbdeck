@@ -2933,15 +2933,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BackupFilePreviewDto dco_decode_backup_file_preview_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return BackupFilePreviewDto(
       path: dco_decode_String(arr[0]),
       fileSizeBytes: dco_decode_u_64(arr[1]),
       isGzip: dco_decode_bool(arr[2]),
       isSqliteBinary: dco_decode_bool(arr[3]),
-      headerPreview: dco_decode_String(arr[4]),
-      detectedEngine: dco_decode_opt_String(arr[5]),
+      isDuckdbBinary: dco_decode_bool(arr[4]),
+      headerPreview: dco_decode_String(arr[5]),
+      detectedEngine: dco_decode_opt_String(arr[6]),
     );
   }
 
@@ -3189,8 +3190,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ConnectionConfigDto dco_decode_connection_config_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 14)
-      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
+    if (arr.length != 15)
+      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
     return ConnectionConfigDto(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -3202,10 +3203,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       username: dco_decode_opt_String(arr[7]),
       password: dco_decode_opt_String(arr[8]),
       filePath: dco_decode_opt_String(arr[9]),
-      sslMode: dco_decode_ssl_mode_dto(arr[10]),
-      sshTunnel: dco_decode_opt_box_autoadd_ssh_tunnel_config_dto(arr[11]),
-      accessMode: dco_decode_access_mode_dto(arr[12]),
-      connectTimeoutSecs: dco_decode_u_64(arr[13]),
+      createIfMissing: dco_decode_opt_box_autoadd_bool(arr[10]),
+      sslMode: dco_decode_ssl_mode_dto(arr[11]),
+      sshTunnel: dco_decode_opt_box_autoadd_ssh_tunnel_config_dto(arr[12]),
+      accessMode: dco_decode_access_mode_dto(arr[13]),
+      connectTimeoutSecs: dco_decode_u_64(arr[14]),
     );
   }
 
@@ -4225,6 +4227,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_fileSizeBytes = sse_decode_u_64(deserializer);
     var var_isGzip = sse_decode_bool(deserializer);
     var var_isSqliteBinary = sse_decode_bool(deserializer);
+    var var_isDuckdbBinary = sse_decode_bool(deserializer);
     var var_headerPreview = sse_decode_String(deserializer);
     var var_detectedEngine = sse_decode_opt_String(deserializer);
     return BackupFilePreviewDto(
@@ -4232,6 +4235,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       fileSizeBytes: var_fileSizeBytes,
       isGzip: var_isGzip,
       isSqliteBinary: var_isSqliteBinary,
+      isDuckdbBinary: var_isDuckdbBinary,
       headerPreview: var_headerPreview,
       detectedEngine: var_detectedEngine,
     );
@@ -4525,6 +4529,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_username = sse_decode_opt_String(deserializer);
     var var_password = sse_decode_opt_String(deserializer);
     var var_filePath = sse_decode_opt_String(deserializer);
+    var var_createIfMissing = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_sslMode = sse_decode_ssl_mode_dto(deserializer);
     var var_sshTunnel = sse_decode_opt_box_autoadd_ssh_tunnel_config_dto(
       deserializer,
@@ -4542,6 +4547,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       username: var_username,
       password: var_password,
       filePath: var_filePath,
+      createIfMissing: var_createIfMissing,
       sslMode: var_sslMode,
       sshTunnel: var_sshTunnel,
       accessMode: var_accessMode,
@@ -5886,6 +5892,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_64(self.fileSizeBytes, serializer);
     sse_encode_bool(self.isGzip, serializer);
     sse_encode_bool(self.isSqliteBinary, serializer);
+    sse_encode_bool(self.isDuckdbBinary, serializer);
     sse_encode_String(self.headerPreview, serializer);
     sse_encode_opt_String(self.detectedEngine, serializer);
   }
@@ -6157,6 +6164,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.username, serializer);
     sse_encode_opt_String(self.password, serializer);
     sse_encode_opt_String(self.filePath, serializer);
+    sse_encode_opt_box_autoadd_bool(self.createIfMissing, serializer);
     sse_encode_ssl_mode_dto(self.sslMode, serializer);
     sse_encode_opt_box_autoadd_ssh_tunnel_config_dto(
       self.sshTunnel,

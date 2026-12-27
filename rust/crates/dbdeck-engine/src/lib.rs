@@ -168,6 +168,69 @@ impl DbDeckEngine {
     }
 
     pub async fn test_connection(&self, config: ConnectionConfig) -> DbResult<u64> {
+        // For file-based engines targeting a brand-new file that does not yet exist,
+        // validate directory writability without creating an empty database file on disk
+        // (so clicking Test Connection then Cancel never leaves junk files behind).
+        if config.engine.is_file_based() {
+            if let Some(raw_path) = config.file_path.as_deref().map(str::trim) {
+                if !raw_path.is_empty() && raw_path != ":memory:" {
+                    let fs_path = std::path::Path::new(raw_path);
+                    if fs_path.is_dir() {
+                        return Err(DbError::ConnectionFailed(format!(
+                            "{} path points to a directory, not a database file: {raw_path}",
+                            config.engine.display_name()
+                        )));
+                    }
+                    if !fs_path.exists() {
+                        if !config.should_create_if_missing() {
+                            return Err(DbError::ConnectionFailed(format!(
+                                "{} database file not found: {raw_path}. Choose an existing file or switch to 'Create New File'.",
+                                config.engine.display_name()
+                            )));
+                        }
+                        let start = Instant::now();
+                        let mut probe_dir = fs_path.parent();
+                        while let Some(dir) = probe_dir {
+                            if dir.as_os_str().is_empty() {
+                                probe_dir = None;
+                                break;
+                            }
+                            if dir.exists() {
+                                if !dir.is_dir() {
+                                    return Err(DbError::ConnectionFailed(format!(
+                                        "Parent path '{}' is not a directory",
+                                        dir.display()
+                                    )));
+                                }
+                                break;
+                            }
+                            probe_dir = dir.parent();
+                        }
+                        let target_dir = probe_dir
+                            .map(std::path::Path::to_path_buf)
+                            .unwrap_or_else(|| std::path::PathBuf::from("."));
+                        let probe_file = target_dir.join(format!(
+                            ".dbdeck_write_probe_{}",
+                            uuid::Uuid::new_v4()
+                        ));
+                        std::fs::OpenOptions::new()
+                            .write(true)
+                            .create_new(true)
+                            .open(&probe_file)
+                            .map_err(|e| {
+                                DbError::ConnectionFailed(format!(
+                                    "Cannot create new {} file in '{}': {e}",
+                                    config.engine.display_name(),
+                                    target_dir.display()
+                                ))
+                            })?;
+                        let _ = std::fs::remove_file(&probe_file);
+                        return Ok(start.elapsed().as_millis() as u64);
+                    }
+                }
+            }
+        }
+
         let info = self.connect(config).await?;
         let latency = self.ping(&info.session_id).await;
         let _ = self.disconnect(&info.session_id).await;
@@ -2677,5 +2740,218 @@ mod tests {
             .expect("monitor");
         assert!(!monitor.server_version.is_empty());
         assert!(!monitor.table_sizes.is_empty());
+    }
+
+    #[tokio::test]
+    async fn sqlite_and_duckdb_file_creation_open_existing_and_binary_snapshot() {
+        let engine = DbDeckEngine::new();
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "dbdeck_file_create_test_{}",
+            uuid::Uuid::new_v4()
+        ));
+
+        // 1. Open Existing fails when file does not exist and does NOT create file
+        let missing_sqlite = tmp_dir.join("missing.db");
+        let mut open_missing =
+            ConnectionConfig::sqlite_file("Missing SQLite", missing_sqlite.to_string_lossy());
+        open_missing
+            .options
+            .insert("create_if_missing".to_string(), "false".to_string());
+        assert!(engine.connect(open_missing.clone()).await.is_err());
+        assert!(!missing_sqlite.exists());
+        assert!(engine.test_connection(open_missing).await.is_err());
+
+        // 2. Test Connection for Create New File succeeds WITHOUT creating junk file on disk
+        let nested_sqlite = tmp_dir.join("nested").join("new_app.db");
+        let mut create_sqlite =
+            ConnectionConfig::sqlite_file("New SQLite", nested_sqlite.to_string_lossy());
+        create_sqlite
+            .options
+            .insert("create_if_missing".to_string(), "true".to_string());
+        let _ = engine
+            .test_connection(create_sqlite.clone())
+            .await
+            .expect("test create sqlite");
+        assert!(
+            !nested_sqlite.exists(),
+            "test_connection must not leave an empty file behind"
+        );
+
+        // 3. Connect creates parent directory + valid SQLite 3 header immediately
+        let s1 = engine
+            .connect(create_sqlite)
+            .await
+            .expect("create new sqlite file");
+        assert!(nested_sqlite.exists());
+        let preview = engine
+            .inspect_backup_file(&nested_sqlite.to_string_lossy())
+            .expect("inspect new sqlite");
+        assert!(preview.is_sqlite_binary);
+
+        engine
+            .execute(
+                &s1.session_id,
+                "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)",
+                10,
+            )
+            .await
+            .expect("create table");
+        engine
+            .execute(
+                &s1.session_id,
+                "INSERT INTO notes VALUES (1, 'persisted')",
+                10,
+            )
+            .await
+            .expect("insert");
+        engine
+            .disconnect(&s1.session_id)
+            .await
+            .expect("disconnect s1");
+
+        // Reopen with create_if_missing = false and confirm persistence
+        let mut reopen_sqlite =
+            ConnectionConfig::sqlite_file("Reopen SQLite", nested_sqlite.to_string_lossy());
+        reopen_sqlite
+            .options
+            .insert("create_if_missing".to_string(), "false".to_string());
+        let s2 = engine
+            .connect(reopen_sqlite)
+            .await
+            .expect("reopen sqlite");
+        let rows = engine
+            .execute(&s2.session_id, "SELECT body FROM notes WHERE id = 1", 10)
+            .await
+            .expect("select persisted");
+        match rows.payload {
+            QueryPayload::Tabular { rows, .. } => {
+                assert_eq!(rows[0][0], CellValue::Text("persisted".to_string()));
+            }
+            other => panic!("unexpected payload: {other:?}"),
+        }
+        engine.disconnect(&s2.session_id).await.expect("disconnect s2");
+
+        // 4. DuckDB: missing file with create_if_missing=false fails
+        let missing_duck = tmp_dir.join("missing.duckdb");
+        let mut open_missing_duck =
+            ConnectionConfig::duckdb_file("Missing DuckDB", missing_duck.to_string_lossy());
+        open_missing_duck
+            .options
+            .insert("create_if_missing".to_string(), "false".to_string());
+        assert!(engine.connect(open_missing_duck).await.is_err());
+        assert!(!missing_duck.exists());
+
+        // 5. DuckDB: create new file (even when a 0-byte placeholder stub exists!)
+        let nested_duck = tmp_dir.join("analytics").join("sales.duckdb");
+        std::fs::create_dir_all(nested_duck.parent().unwrap()).unwrap();
+        std::fs::File::create(&nested_duck).unwrap(); // 0-byte stub
+        let mut create_duck =
+            ConnectionConfig::duckdb_file("New DuckDB", nested_duck.to_string_lossy());
+        create_duck
+            .options
+            .insert("create_if_missing".to_string(), "true".to_string());
+        let d1 = engine
+            .connect(create_duck)
+            .await
+            .expect("create duckdb over 0-byte stub");
+        engine
+            .execute(
+                &d1.session_id,
+                "CREATE TABLE events (id INTEGER, label VARCHAR)",
+                10,
+            )
+            .await
+            .expect("duck create table");
+        engine
+            .execute(&d1.session_id, "INSERT INTO events VALUES (42, 'launch')", 10)
+            .await
+            .expect("duck insert");
+        engine
+            .disconnect(&d1.session_id)
+            .await
+            .expect("disconnect d1");
+
+        // Reopen DuckDB with create_if_missing = false and verify data persisted
+        let mut reopen_duck =
+            ConnectionConfig::duckdb_file("Reopen DuckDB", nested_duck.to_string_lossy());
+        reopen_duck
+            .options
+            .insert("create_if_missing".to_string(), "false".to_string());
+        let d2 = engine
+            .connect(reopen_duck)
+            .await
+            .expect("reopen duckdb");
+        let d_rows = engine
+            .execute(&d2.session_id, "SELECT label FROM events WHERE id = 42", 10)
+            .await
+            .expect("select duck persisted");
+        match d_rows.payload {
+            QueryPayload::Tabular { rows, .. } => {
+                assert_eq!(rows[0][0], CellValue::Text("launch".to_string()));
+            }
+            other => panic!("unexpected payload: {other:?}"),
+        }
+
+        // 6. DuckDB Binary Snapshot (e.g. export/save copy of in-memory or file DB)
+        let duck_mem = engine
+            .connect(ConnectionConfig::duckdb_memory("Mem Duck"))
+            .await
+            .expect("connect mem duck");
+        engine
+            .execute(
+                &duck_mem.session_id,
+                "CREATE TABLE kpi (metric VARCHAR, val DOUBLE); INSERT INTO kpi VALUES ('arr', 123.5);",
+                10,
+            )
+            .await
+            .expect("seed mem duck");
+        let duck_snap_path = tmp_dir.join("exported_mem.duckdb");
+        let snap_rep = engine
+            .backup_database(
+                &duck_mem.session_id,
+                dbdeck_core::BackupConfig {
+                    schema: None,
+                    tables: vec![],
+                    mode: dbdeck_core::BackupMode::DuckDbBinary,
+                    include_drop_table: false,
+                    wrap_in_transaction: false,
+                    disable_fk_checks: false,
+                    compress_gzip: false,
+                    batch_size: 200,
+                    output_path: duck_snap_path.to_string_lossy().into_owned(),
+                },
+            )
+            .await
+            .expect("duckdb binary snapshot");
+        assert!(snap_rep.bytes_written > 0);
+        let duck_preview = engine
+            .inspect_backup_file(&snap_rep.output_path)
+            .expect("inspect duck binary");
+        assert!(duck_preview.is_duckdb_binary);
+        assert_eq!(duck_preview.detected_engine.as_deref(), Some("DuckDB"));
+        engine.disconnect(&duck_mem.session_id).await.unwrap();
+        engine.disconnect(&d2.session_id).await.unwrap();
+
+        // Open the exported .duckdb snapshot directly and verify row exists!
+        let snap_session = engine
+            .connect(ConnectionConfig::duckdb_file(
+                "Opened Snapshot",
+                duck_snap_path.to_string_lossy(),
+            ))
+            .await
+            .expect("open duckdb snapshot");
+        let snap_rows = engine
+            .execute(&snap_session.session_id, "SELECT metric, val FROM kpi", 10)
+            .await
+            .expect("select snapshot");
+        match snap_rows.payload {
+            QueryPayload::Tabular { rows, .. } => {
+                assert_eq!(rows[0][0], CellValue::Text("arr".to_string()));
+            }
+            other => panic!("unexpected payload: {other:?}"),
+        }
+        engine.disconnect(&snap_session.session_id).await.unwrap();
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

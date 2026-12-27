@@ -228,6 +228,16 @@ impl ConnectionConfig {
         cfg
     }
 
+    /// Whether file-based engines (SQLite / DuckDB) may create the database file
+    /// when it does not yet exist on disk. Defaults to `true` unless explicitly
+    /// set to `"false"` in `options["create_if_missing"]`.
+    pub fn should_create_if_missing(&self) -> bool {
+        self.options
+            .get("create_if_missing")
+            .map(|v| !v.eq_ignore_ascii_case("false"))
+            .unwrap_or(true)
+    }
+
     pub fn effective_host(&self) -> &str {
         self.host.as_deref().unwrap_or("127.0.0.1")
     }
@@ -696,6 +706,7 @@ pub enum BackupMode {
     StructureOnly,
     DataOnly,
     SqliteBinary,
+    DuckDbBinary,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -732,6 +743,8 @@ pub struct BackupFilePreview {
     pub file_size_bytes: u64,
     pub is_gzip: bool,
     pub is_sqlite_binary: bool,
+    #[serde(default)]
+    pub is_duckdb_binary: bool,
     pub header_preview: String,
     pub detected_engine: Option<String>,
 }

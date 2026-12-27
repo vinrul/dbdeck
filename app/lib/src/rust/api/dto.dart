@@ -222,6 +222,7 @@ class BackupFilePreviewDto {
   final BigInt fileSizeBytes;
   final bool isGzip;
   final bool isSqliteBinary;
+  final bool isDuckdbBinary;
   final String headerPreview;
   final String? detectedEngine;
 
@@ -230,6 +231,7 @@ class BackupFilePreviewDto {
     required this.fileSizeBytes,
     required this.isGzip,
     required this.isSqliteBinary,
+    required this.isDuckdbBinary,
     required this.headerPreview,
     this.detectedEngine,
   });
@@ -240,6 +242,7 @@ class BackupFilePreviewDto {
       fileSizeBytes.hashCode ^
       isGzip.hashCode ^
       isSqliteBinary.hashCode ^
+      isDuckdbBinary.hashCode ^
       headerPreview.hashCode ^
       detectedEngine.hashCode;
 
@@ -252,11 +255,18 @@ class BackupFilePreviewDto {
           fileSizeBytes == other.fileSizeBytes &&
           isGzip == other.isGzip &&
           isSqliteBinary == other.isSqliteBinary &&
+          isDuckdbBinary == other.isDuckdbBinary &&
           headerPreview == other.headerPreview &&
           detectedEngine == other.detectedEngine;
 }
 
-enum BackupModeDto { structureAndData, structureOnly, dataOnly, sqliteBinary }
+enum BackupModeDto {
+  structureAndData,
+  structureOnly,
+  dataOnly,
+  sqliteBinary,
+  duckDbBinary,
+}
 
 class BackupReportDto {
   final String outputPath;
@@ -533,6 +543,10 @@ class ConnectionConfigDto {
   final String? username;
   final String? password;
   final String? filePath;
+
+  /// When `false`, file-based engines (SQLite / DuckDB) refuse to auto-create
+  /// a missing file on disk. Defaults to `true` when omitted.
+  final bool? createIfMissing;
   final SslModeDto sslMode;
   final SshTunnelConfigDto? sshTunnel;
   final AccessModeDto accessMode;
@@ -549,6 +563,7 @@ class ConnectionConfigDto {
     this.username,
     this.password,
     this.filePath,
+    this.createIfMissing,
     required this.sslMode,
     this.sshTunnel,
     required this.accessMode,
@@ -567,6 +582,7 @@ class ConnectionConfigDto {
       username.hashCode ^
       password.hashCode ^
       filePath.hashCode ^
+      createIfMissing.hashCode ^
       sslMode.hashCode ^
       sshTunnel.hashCode ^
       accessMode.hashCode ^
@@ -587,6 +603,7 @@ class ConnectionConfigDto {
           username == other.username &&
           password == other.password &&
           filePath == other.filePath &&
+          createIfMissing == other.createIfMissing &&
           sslMode == other.sslMode &&
           sshTunnel == other.sshTunnel &&
           accessMode == other.accessMode &&

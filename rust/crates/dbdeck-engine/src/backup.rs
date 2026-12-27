@@ -132,6 +132,18 @@ impl DbDeckEngine {
                 .await;
         }
 
+        // Special mode: DuckDB binary snapshot via ATTACH + COPY FROM DATABASE
+        if config.mode == BackupMode::DuckDbBinary {
+            if kind != EngineKind::DuckDb {
+                return Err(DbError::UnsupportedCapability(
+                    "Binary .duckdb snapshot is only supported for DuckDB connections.".to_string(),
+                ));
+            }
+            return self
+                .backup_duckdb_binary(&entry, output_path, start)
+                .await;
+        }
+
         let tree = entry.session.list_schema_tree().await?;
         let mut all_tables = Vec::new();
         let mut all_views = Vec::new();
@@ -542,7 +554,97 @@ impl DbDeckEngine {
         })
     }
 
-    /// Reads the header of a `.sql`, `.sql.gz`, or `.db` backup file so the user can verify
+    async fn backup_duckdb_binary(
+        &self,
+        entry: &ActiveSession,
+        output_path: &Path,
+        start: Instant,
+    ) -> DbResult<BackupReport> {
+        let mode = entry.session.access_mode().await;
+        if mode != dbdeck_core::AccessMode::Full {
+            return Err(DbError::AccessModeViolation {
+                mode: mode.display_name().to_string(),
+                reason: "DuckDB binary snapshot (.duckdb) requires 'Full' mode. Use 'Structure + Data (.sql)' to backup in Read mode.".to_string(),
+            });
+        }
+        if let Some(parent) = output_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent).map_err(|e| {
+                    DbError::Internal(format!("Failed to create backup directory: {e}"))
+                })?;
+            }
+        }
+        if output_path.exists() {
+            fs::remove_file(output_path).map_err(|e| {
+                DbError::Internal(format!("Failed to overwrite existing snapshot file: {e}"))
+            })?;
+        }
+        let wal_path = Path::new(&format!("{}.wal", output_path.to_string_lossy())).to_path_buf();
+        if wal_path.exists() {
+            let _ = fs::remove_file(&wal_path);
+        }
+
+        // Determine the active DuckDB catalog name (e.g. "memory" or file stem).
+        let current_db_res = entry
+            .session
+            .execute("SELECT current_database()", 1)
+            .await?;
+        let current_db = match current_db_res.payload {
+            QueryPayload::Tabular { rows, .. } => rows
+                .first()
+                .and_then(|r| r.first())
+                .map(|v| v.to_display_string())
+                .filter(|s| !s.trim().is_empty() && s != "NULL")
+                .unwrap_or_else(|| "memory".to_string()),
+            _ => "memory".to_string(),
+        };
+
+        let path_str = output_path.to_string_lossy();
+        let alias = "__dbdeck_export";
+        let attach_sql = format!(
+            "ATTACH {} AS {}",
+            dbdeck_sql::builders::quote_string_literal(&path_str),
+            dbdeck_sql::quote_identifier(alias, EngineKind::DuckDb)
+        );
+        entry.session.execute(&attach_sql, 1).await?;
+
+        let copy_sql = format!(
+            "COPY FROM DATABASE {} TO {}",
+            dbdeck_sql::quote_identifier(&current_db, EngineKind::DuckDb),
+            dbdeck_sql::quote_identifier(alias, EngineKind::DuckDb)
+        );
+        let copy_res = entry.session.execute(&copy_sql, 1).await;
+        if copy_res.is_ok() {
+            let checkpoint_sql = format!(
+                "CHECKPOINT {}",
+                dbdeck_sql::quote_identifier(alias, EngineKind::DuckDb)
+            );
+            let _ = entry.session.execute(&checkpoint_sql, 1).await;
+        }
+        let detach_sql = format!(
+            "DETACH {}",
+            dbdeck_sql::quote_identifier(alias, EngineKind::DuckDb)
+        );
+        let _ = entry.session.execute(&detach_sql, 1).await;
+        copy_res?;
+
+        let bytes_written = fs::metadata(output_path).map(|m| m.len()).unwrap_or(0);
+        let elapsed_ms = start.elapsed().as_millis() as u64;
+        Ok(BackupReport {
+            output_path: path_str.into_owned(),
+            tables_backed_up: 0,
+            rows_backed_up: 0,
+            bytes_written,
+            compressed: false,
+            elapsed_ms,
+            summary: format!(
+                "Created DuckDB binary snapshot ({bytes_written} bytes) in {elapsed_ms}ms"
+            ),
+            warnings: Vec::new(),
+        })
+    }
+
+    /// Reads the header of a `.sql`, `.sql.gz`, `.db`, or `.duckdb` backup file so the user can verify
     /// metadata before running Restore.
     pub fn inspect_backup_file(&self, source_path: &str) -> DbResult<BackupFilePreview> {
         let path = Path::new(source_path.trim());
@@ -557,9 +659,12 @@ impl DbDeckEngine {
             .map_err(|e| DbError::Internal(format!("Failed reading backup header: {e}")))?;
         let is_gzip = n >= 2 && magic[0] == 0x1f && magic[1] == 0x8b;
         let is_sqlite_binary = n >= 16 && &magic[..16] == b"SQLite format 3\0";
+        let is_duckdb_binary = n >= 12 && &magic[8..12] == b"DUCK";
 
         let header_preview = if is_sqlite_binary {
             "SQLite 3 Binary Database Snapshot (.db)\nOpen this file directly as a SQLite connection to browse or copy it.".to_string()
+        } else if is_duckdb_binary {
+            "DuckDB Binary Database Snapshot (.duckdb)\nOpen this file directly as a DuckDB connection to browse or copy it.".to_string()
         } else {
             let mut reopen = File::open(path)
                 .map_err(|e| DbError::Internal(format!("Cannot reopen backup file: {e}")))?;
@@ -576,15 +681,22 @@ impl DbDeckEngine {
             String::from_utf8_lossy(&buf[..read_len]).into_owned()
         };
 
-        let detected_engine = header_preview
-            .lines()
-            .find_map(|line| line.strip_prefix("-- Engine:").map(|s| s.trim().to_string()));
+        let detected_engine = if is_sqlite_binary {
+            Some("SQLite".to_string())
+        } else if is_duckdb_binary {
+            Some("DuckDB".to_string())
+        } else {
+            header_preview
+                .lines()
+                .find_map(|line| line.strip_prefix("-- Engine:").map(|s| s.trim().to_string()))
+        };
 
         Ok(BackupFilePreview {
             path: source_path.trim().to_string(),
             file_size_bytes: meta.len(),
             is_gzip,
             is_sqlite_binary,
+            is_duckdb_binary,
             header_preview,
             detected_engine,
         })
@@ -601,6 +713,11 @@ impl DbDeckEngine {
         if preview.is_sqlite_binary {
             return Err(DbError::InvalidConfig(
                 "This is a SQLite binary (.db) snapshot. Open it directly as a SQLite connection instead of SQL restore.".to_string(),
+            ));
+        }
+        if preview.is_duckdb_binary {
+            return Err(DbError::InvalidConfig(
+                "This is a DuckDB binary (.duckdb) snapshot. Open it directly as a DuckDB connection instead of SQL restore.".to_string(),
             ));
         }
 
