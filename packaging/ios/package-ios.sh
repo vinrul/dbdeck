@@ -5,15 +5,19 @@ set -euo pipefail
 # Must be run on macOS with Xcode 16+, CocoaPods, Flutter, and Rust `aarch64-apple-ios`.
 #
 # Examples:
-#   # Signed .ipa (development / ad-hoc / app-store-connect):
+#   # Signed .ipa (release-testing / debugging / app-store-connect):
 #   bash packaging/ios/package-ios.sh \
 #     --version 0.1.0 --build-number 1 \
 #     --bundle-id com.dbdeck.dbdeck \
 #     --team-id YOUR_APPLE_TEAM_ID \
-#     --export-method development
+#     --export-method release-testing
 #
 #   # Unsigned .xcarchive.zip (for manual signing in Xcode Organizer):
 #   bash packaging/ios/package-ios.sh --version 0.1.0
+
+# Flutter 3.50 / Xcode 27 require iOS 15.0+. Keep Rust/cc and Xcode aligned so
+# C objects and the Rust linker target the same minimum iOS version.
+export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-15.0}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -26,7 +30,7 @@ VERSION=""
 BUILD_NUMBER="1"
 BUNDLE_ID="com.dbdeck.dbdeck"
 TEAM_ID=""
-EXPORT_METHOD="development" # development | ad-hoc | app-store-connect
+EXPORT_METHOD="release-testing" # release-testing | debugging | app-store-connect (ad-hoc/development are deprecated in Xcode 27)
 SKIP_RUST=0
 SKIP_FLUTTER=0
 
@@ -40,7 +44,7 @@ while [[ $# -gt 0 ]]; do
     --skip-rust) SKIP_RUST=1; shift ;;
     --skip-flutter) SKIP_FLUTTER=1; shift ;;
     -h|--help)
-      echo "Usage: bash packaging/ios/package-ios.sh [--version 0.1.0] [--build-number 1] [--bundle-id com.dbdeck.dbdeck] [--team-id TEAMID] [--export-method development|ad-hoc|app-store-connect] [--skip-rust] [--skip-flutter]"
+      echo "Usage: bash packaging/ios/package-ios.sh [--version 0.1.0] [--build-number 1] [--bundle-id com.dbdeck.dbdeck] [--team-id TEAMID] [--export-method release-testing|debugging|app-store-connect|ad-hoc|development] [--skip-rust] [--skip-flutter]"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;

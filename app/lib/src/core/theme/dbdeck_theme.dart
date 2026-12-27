@@ -202,7 +202,7 @@ class DbDeckTheme {
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
       ),
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         color: colors.surface,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
