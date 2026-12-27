@@ -30,6 +30,7 @@ class SqlEditorPane extends StatefulWidget {
     this.onClearQueryHistory,
     this.onSaveQuery,
     this.onDeleteSavedQuery,
+    this.initiallyCollapsed = false,
   });
 
   final String tabId;
@@ -52,6 +53,7 @@ class SqlEditorPane extends StatefulWidget {
   final VoidCallback? onClearQueryHistory;
   final Future<void> Function(String title, String sql)? onSaveQuery;
   final ValueChanged<String>? onDeleteSavedQuery;
+  final bool initiallyCollapsed;
 
   @override
   State<SqlEditorPane> createState() => _SqlEditorPaneState();
@@ -62,6 +64,7 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
   static const double _editorPadding = 14.0;
 
   late TextEditingController _controller;
+  late bool _collapsed;
   final FocusNode _editorFocusNode = FocusNode();
   final ScrollController _editorScrollController = ScrollController();
   final GlobalKey _editorBoxKey = GlobalKey();
@@ -127,6 +130,7 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
   @override
   void initState() {
     super.initState();
+    _collapsed = widget.initiallyCollapsed;
     _controller = TextEditingController(text: widget.sql);
     _editorFocusNode.onKeyEvent = _handleEditorKeyEvent;
     _editorFocusNode.addListener(_onFocusChanged);
@@ -136,6 +140,9 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
   @override
   void didUpdateWidget(covariant SqlEditorPane oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.tabId != widget.tabId) {
+      _collapsed = widget.initiallyCollapsed;
+    }
     if (oldWidget.tabId != widget.tabId ||
         (_controller.text != widget.sql && oldWidget.sql != widget.sql)) {
       _controller.value = TextEditingValue(
@@ -732,6 +739,8 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
               _ => ('READ', c.success, c.successSoft),
             };
 
+    final isCompactPhone = MediaQuery.sizeOf(context).width < 600;
+
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.enter, control: true):
@@ -748,10 +757,16 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              padding: EdgeInsets.symmetric(
+                horizontal: isCompactPhone ? 10 : 14,
+                vertical: _collapsed ? 5 : 7,
+              ),
               decoration: BoxDecoration(
                 color: c.surface,
-                border: Border(bottom: BorderSide(color: c.border)),
+                border:
+                    _collapsed
+                        ? null
+                        : Border(bottom: BorderSide(color: c.border)),
               ),
               child: Wrap(
                 alignment: WrapAlignment.spaceBetween,
@@ -762,20 +777,43 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        widget.engine == DbEngineKind.redis
-                            ? 'REDIS CONSOLE'
-                            : (widget.engine == DbEngineKind.mongoDb
-                                ? 'MONGODB QUERY'
-                                : 'SQL EDITOR'),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.6,
-                          color: c.textMuted,
+                      InkWell(
+                        key: const Key('sql_editor_collapse_toggle_btn'),
+                        borderRadius: BorderRadius.circular(5),
+                        onTap: () {
+                          setState(() {
+                            _collapsed = !_collapsed;
+                            if (_collapsed) _hideCompletions();
+                          });
+                        },
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _collapsed
+                                  ? Icons.expand_more_rounded
+                                  : Icons.expand_less_rounded,
+                              size: 16,
+                              color: c.textSecondary,
+                            ),
+                            const SizedBox(width: 2),
+                            Text(
+                              widget.engine == DbEngineKind.redis
+                                  ? 'REDIS CONSOLE'
+                                  : (widget.engine == DbEngineKind.mongoDb
+                                      ? 'MONGODB QUERY'
+                                      : 'SQL EDITOR'),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.6,
+                                color: c.textMuted,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 7,
@@ -822,108 +860,114 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
                     runSpacing: 6,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      OutlinedButton.icon(
-                        key: const Key('sql_history_btn'),
-                        onPressed: _openQueryHistoryDialog,
-                        icon: const Icon(Icons.history_rounded, size: 15),
-                        label: Text(
-                          widget.queryHistory.isEmpty
-                              ? 'History'
-                              : 'History (${widget.queryHistory.length})',
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(36, 32),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
-                      ),
-                      OutlinedButton.icon(
-                        key: const Key('sql_saved_queries_btn'),
-                        onPressed: _openSavedQueriesDialog,
-                        icon: const Icon(Icons.bookmarks_outlined, size: 15),
-                        label: Text(
-                          widget.savedQueries.isEmpty
-                              ? 'Snippets'
-                              : 'Snippets (${widget.savedQueries.length})',
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(36, 32),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
-                      ),
-                      if (widget.onSaveQuery != null)
-                        IconButton(
-                          key: const Key('sql_save_query_btn'),
-                          tooltip: 'Save query snippet',
-                          visualDensity: VisualDensity.compact,
-                          onPressed:
-                              _controller.text.trim().isEmpty
-                                  ? null
-                                  : _openSaveQueryDialog,
-                          icon: const Icon(
-                            Icons.bookmark_add_outlined,
-                            size: 18,
-                          ),
-                        ),
-                      IconButton(
-                        key: const Key('sql_clear_btn'),
-                        tooltip: 'Clear editor',
-                        visualDensity: VisualDensity.compact,
-                        onPressed:
-                            _controller.text.isEmpty
-                                ? null
-                                : () {
-                                  _controller.clear();
-                                  _hideCompletions();
-                                  widget.onChanged('');
-                                  setState(() {});
-                                },
-                        icon: const Icon(
-                          Icons.cleaning_services_outlined,
-                          size: 16,
-                        ),
-                      ),
-                      if (widget.engine.isSql && widget.onExplain != null)
+                      if (!_collapsed) ...[
                         OutlinedButton.icon(
-                          key: const Key('sql_explain_btn'),
-                          onPressed:
-                              widget.isRunning ||
-                                      _controller.text.trim().isEmpty
-                                  ? null
-                                  : _handleExplainPressed,
-                          icon: const Icon(
-                            Icons.account_tree_outlined,
-                            size: 15,
-                          ),
-                          label: const Text('Explain'),
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(40, 32),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                          ),
-                        ),
-                      if (widget.engine.isSql &&
-                          widget.onDryRun != null &&
-                          widget.accessMode != DbAccessMode.read)
-                        OutlinedButton.icon(
-                          key: const Key('sql_dry_run_btn'),
-                          onPressed:
-                              widget.isRunning ? null : _handleDryRunPressed,
-                          icon: Icon(
-                            Icons.science_outlined,
-                            size: 15,
-                            color: c.warning,
-                          ),
+                          key: const Key('sql_history_btn'),
+                          onPressed: _openQueryHistoryDialog,
+                          icon: const Icon(Icons.history_rounded, size: 15),
                           label: Text(
-                            'Dry-Run',
-                            style: TextStyle(color: c.warning),
+                            widget.queryHistory.isEmpty
+                                ? 'History'
+                                : 'History (${widget.queryHistory.length})',
                           ),
                           style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(40, 32),
+                            minimumSize: const Size(36, 32),
                             padding: const EdgeInsets.symmetric(horizontal: 10),
-                            side: BorderSide(
-                              color: c.warning.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          key: const Key('sql_saved_queries_btn'),
+                          onPressed: _openSavedQueriesDialog,
+                          icon: const Icon(Icons.bookmarks_outlined, size: 15),
+                          label: Text(
+                            widget.savedQueries.isEmpty
+                                ? 'Snippets'
+                                : 'Snippets (${widget.savedQueries.length})',
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(36, 32),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
+                        ),
+                        if (widget.onSaveQuery != null)
+                          IconButton(
+                            key: const Key('sql_save_query_btn'),
+                            tooltip: 'Save query snippet',
+                            visualDensity: VisualDensity.compact,
+                            onPressed:
+                                _controller.text.trim().isEmpty
+                                    ? null
+                                    : _openSaveQueryDialog,
+                            icon: const Icon(
+                              Icons.bookmark_add_outlined,
+                              size: 18,
                             ),
                           ),
+                        IconButton(
+                          key: const Key('sql_clear_btn'),
+                          tooltip: 'Clear editor',
+                          visualDensity: VisualDensity.compact,
+                          onPressed:
+                              _controller.text.isEmpty
+                                  ? null
+                                  : () {
+                                    _controller.clear();
+                                    _hideCompletions();
+                                    widget.onChanged('');
+                                    setState(() {});
+                                  },
+                          icon: const Icon(
+                            Icons.cleaning_services_outlined,
+                            size: 16,
+                          ),
                         ),
+                        if (widget.engine.isSql && widget.onExplain != null)
+                          OutlinedButton.icon(
+                            key: const Key('sql_explain_btn'),
+                            onPressed:
+                                widget.isRunning ||
+                                        _controller.text.trim().isEmpty
+                                    ? null
+                                    : _handleExplainPressed,
+                            icon: const Icon(
+                              Icons.account_tree_outlined,
+                              size: 15,
+                            ),
+                            label: const Text('Explain'),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(40, 32),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                            ),
+                          ),
+                        if (widget.engine.isSql &&
+                            widget.onDryRun != null &&
+                            widget.accessMode != DbAccessMode.read)
+                          OutlinedButton.icon(
+                            key: const Key('sql_dry_run_btn'),
+                            onPressed:
+                                widget.isRunning ? null : _handleDryRunPressed,
+                            icon: Icon(
+                              Icons.science_outlined,
+                              size: 15,
+                              color: c.warning,
+                            ),
+                            label: Text(
+                              'Dry-Run',
+                              style: TextStyle(color: c.warning),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(40, 32),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              side: BorderSide(
+                                color: c.warning.withValues(alpha: 0.45),
+                              ),
+                            ),
+                          ),
+                      ],
                       FilledButton.icon(
                         key: const Key('sql_run_query_btn'),
                         onPressed: widget.isRunning ? null : _handleRunPressed,
@@ -938,9 +982,16 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
                                   ),
                                 )
                                 : const Icon(Icons.play_arrow_rounded, size: 18),
-                        label: Text(widget.isRunning ? 'Running...' : 'Run Query'),
+                        label: Text(
+                          widget.isRunning
+                              ? 'Running...'
+                              : (_collapsed ? 'Run' : 'Run Query'),
+                        ),
                         style: FilledButton.styleFrom(
-                          minimumSize: const Size(44, 34),
+                          minimumSize: Size(40, _collapsed ? 30 : 34),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: _collapsed ? 10 : 14,
+                          ),
                         ),
                       ),
                     ],
@@ -948,132 +999,137 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
                 ],
               ),
             ),
-            CompositedTransformTarget(
-              link: _editorLayerLink,
-              child: SizedBox(
-                key: _editorBoxKey,
-                height: 136,
-                child: TapRegion(
-                  groupId: _tapRegionGroupId,
-                  child: TextField(
-                    key: const Key('sql_editor_textfield'),
-                    controller: _controller,
-                    focusNode: _editorFocusNode,
-                    scrollController: _editorScrollController,
-                    onChanged: (val) {
-                      widget.onChanged(val);
-                      _updateCompletions();
-                    },
-                    maxLines: null,
-                    expands: true,
-                    keyboardType: TextInputType.multiline,
-                    textAlignVertical: TextAlignVertical.top,
-                    style: _editorTextStyle(c),
-                    decoration: InputDecoration(
-                      hintText:
-                          widget.engine == DbEngineKind.redis
-                              ? 'Type Redis command... (e.g. GET key, HGETALL user:1, SCAN 0, INFO)'
-                              : (widget.engine == DbEngineKind.mongoDb
-                                  ? 'Type MongoDB query... (e.g. db.users.find({"active": true}) or {"dbStats": 1})'
-                                  : 'Write SQL here... (Autocomplete active · Ctrl+Space · :param & Dry-Run)'),
-                      hintStyle: TextStyle(
-                        fontFamily: DbDeckTheme.monoFontFamily,
-                        fontSize: 13,
-                        color: c.textMuted,
+            if (!_collapsed) ...[
+              CompositedTransformTarget(
+                link: _editorLayerLink,
+                child: SizedBox(
+                  key: _editorBoxKey,
+                  height: isCompactPhone ? 112 : 136,
+                  child: TapRegion(
+                    groupId: _tapRegionGroupId,
+                    child: TextField(
+                      key: const Key('sql_editor_textfield'),
+                      controller: _controller,
+                      focusNode: _editorFocusNode,
+                      scrollController: _editorScrollController,
+                      onChanged: (val) {
+                        widget.onChanged(val);
+                        _updateCompletions();
+                      },
+                      maxLines: null,
+                      expands: true,
+                      keyboardType: TextInputType.multiline,
+                      textAlignVertical: TextAlignVertical.top,
+                      style: _editorTextStyle(c),
+                      decoration: InputDecoration(
+                        hintText:
+                            widget.engine == DbEngineKind.redis
+                                ? 'Type Redis command... (e.g. GET key, HGETALL user:1, SCAN 0, INFO)'
+                                : (widget.engine == DbEngineKind.mongoDb
+                                    ? 'Type MongoDB query... (e.g. db.users.find({"active": true}) or {"dbStats": 1})'
+                                    : 'Write SQL here... (Autocomplete active · Ctrl+Space · :param & Dry-Run)'),
+                        hintStyle: TextStyle(
+                          fontFamily: DbDeckTheme.monoFontFamily,
+                          fontSize: 13,
+                          color: c.textMuted,
+                        ),
+                        filled: true,
+                        fillColor: c.editorBg,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: const EdgeInsets.all(_editorPadding),
                       ),
-                      filled: true,
-                      fillColor: c.editorBg,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.all(_editorPadding),
                     ),
                   ),
                 ),
               ),
-            ),
-            // Tablet-first touch SQL accessory strip
-            Container(
-              height: 40,
-              decoration: BoxDecoration(
-                color: c.surface,
-                border: Border(top: BorderSide(color: c.border)),
-              ),
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                itemCount: _activeTouchSymbols.length + 1,
-                separatorBuilder: (_, __) => const SizedBox(width: 6),
-                itemBuilder: (context, idx) {
-                  if (idx == 0) {
-                    return Tooltip(
-                      message: 'Show Autocomplete (Ctrl+Space)',
-                      child: InkWell(
-                        key: const Key('sql_autocomplete_trigger_btn'),
-                        borderRadius: BorderRadius.circular(7),
-                        onTap: () {
-                          _editorFocusNode.requestFocus();
-                          _updateCompletions(manualTrigger: true);
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: c.accentSoft,
-                            borderRadius: BorderRadius.circular(7),
-                            border: Border.all(
-                              color: c.accent.withValues(alpha: 0.35),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.auto_awesome_rounded,
-                                size: 13,
-                                color: c.accent,
+              // Touch SQL accessory strip
+              Container(
+                height: 40,
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  border: Border(top: BorderSide(color: c.border)),
+                ),
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  itemCount: _activeTouchSymbols.length + 1,
+                  separatorBuilder: (_, __) => const SizedBox(width: 6),
+                  itemBuilder: (context, idx) {
+                    if (idx == 0) {
+                      return Tooltip(
+                        message: 'Show Autocomplete (Ctrl+Space)',
+                        child: InkWell(
+                          key: const Key('sql_autocomplete_trigger_btn'),
+                          borderRadius: BorderRadius.circular(7),
+                          onTap: () {
+                            _editorFocusNode.requestFocus();
+                            _updateCompletions(manualTrigger: true);
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: c.accentSoft,
+                              borderRadius: BorderRadius.circular(7),
+                              border: Border.all(
+                                color: c.accent.withValues(alpha: 0.35),
                               ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Suggest',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.auto_awesome_rounded,
+                                  size: 13,
                                   color: c.accent,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Suggest',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: c.accent,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                    final token = _activeTouchSymbols[idx - 1];
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(7),
+                      onTap: () => _insertSnippet(token),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: c.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(7),
+                          border: Border.all(color: c.border),
+                        ),
+                        child: Text(
+                          token.trim(),
+                          style: TextStyle(
+                            fontFamily: DbDeckTheme.monoFontFamily,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: c.textSecondary,
                           ),
                         ),
                       ),
                     );
-                  }
-                  final token = _activeTouchSymbols[idx - 1];
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(7),
-                    onTap: () => _insertSnippet(token),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: c.surfaceSubtle,
-                        borderRadius: BorderRadius.circular(7),
-                        border: Border.all(color: c.border),
-                      ),
-                      child: Text(
-                        token.trim(),
-                        style: TextStyle(
-                          fontFamily: DbDeckTheme.monoFontFamily,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: c.textSecondary,
-                        ),
-                      ),
-                    ),
-                  );
-                },
+                  },
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),

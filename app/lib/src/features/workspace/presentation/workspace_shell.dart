@@ -718,13 +718,25 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           onDeleteSaved: (p) => ctrl.deleteProfile(p.id),
         );
 
+        final screenSize = MediaQuery.sizeOf(context);
+        final availSheetHeight =
+            screenSize.height - MediaQuery.viewInsetsOf(context).bottom;
+        final adaptiveDrawerWidth = (screenSize.width * 0.84).clamp(
+          260.0,
+          304.0,
+        );
+        final adaptiveSheetHeight = (availSheetHeight * 0.48).clamp(
+          200.0,
+          360.0,
+        );
+
         return Scaffold(
           key: _scaffoldKey,
           drawer:
               isExpanded
                   ? null
                   : Drawer(
-                    width: 300,
+                    width: adaptiveDrawerWidth,
                     backgroundColor: c.surface,
                     child: SafeArea(child: sidebar),
                   ),
@@ -776,7 +788,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           bottomSheet:
               (!isExpanded && ctrl.inspectorOpen && ctrl.inspectorCell != null)
                   ? SizedBox(
-                    height: 360,
+                    height: adaptiveSheetHeight,
                     child: _buildInspectorDrawer(ctrl, ctrl.inspectorCell!),
                   )
                   : null,
@@ -1021,6 +1033,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               safety: ctrl.analyzeActiveSql(),
               accessMode: session.accessMode,
               isProduction: session.environment == DbEnvironmentTag.production,
+              initiallyCollapsed:
+                  AdaptiveLayout.of(context) == ViewportClass.compact &&
+                  tab.isTableTab,
               onChanged: ctrl.updateActiveSql,
               onRun:
                   ({overrideSql}) =>

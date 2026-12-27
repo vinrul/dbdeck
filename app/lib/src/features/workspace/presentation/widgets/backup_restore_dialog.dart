@@ -340,20 +340,56 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
   @override
   Widget build(BuildContext context) {
     final c = context.deckColors;
+    final screenSize = MediaQuery.sizeOf(context);
+    final isCompactPhone = screenSize.width < 600;
+
+    final tabSwitcher = SegmentedButton<String>(
+      showSelectedIcon: !isCompactPhone,
+      segments: const [
+        ButtonSegment(
+          value: 'backup',
+          icon: Icon(Icons.cloud_download_outlined, size: 15),
+          label: Text('Backup'),
+        ),
+        ButtonSegment(
+          value: 'restore',
+          icon: Icon(Icons.restore_rounded, size: 15),
+          label: Text('Restore'),
+        ),
+      ],
+      selected: {_tab},
+      onSelectionChanged: (s) => setState(() => _tab = s.first),
+      style: const ButtonStyle(
+        visualDensity: VisualDensity.compact,
+      ),
+    );
+
     return Dialog(
       backgroundColor: c.surface,
+      insetPadding:
+          isCompactPhone
+              ? const EdgeInsets.symmetric(horizontal: 10, vertical: 16)
+              : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: c.border),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 660, maxHeight: 720),
+        constraints: BoxConstraints(
+          maxWidth: isCompactPhone ? screenSize.width : 660,
+          maxHeight: isCompactPhone ? screenSize.height * 0.92 : 720,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // Header
             Container(
-              padding: const EdgeInsets.fromLTRB(18, 14, 12, 12),
+              padding: EdgeInsets.fromLTRB(
+                isCompactPhone ? 14 : 18,
+                12,
+                10,
+                12,
+              ),
               decoration: BoxDecoration(
                 color: c.canvas,
                 borderRadius: const BorderRadius.vertical(
@@ -361,55 +397,51 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                 ),
                 border: Border(bottom: BorderSide(color: c.border)),
               ),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(Icons.backup_outlined, color: c.accent, size: 22),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Backup & Restore',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
+                  Row(
+                    children: [
+                      Icon(Icons.backup_outlined, color: c.accent, size: 22),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Backup & Restore',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              '${widget.session.connectionName} · Pure-Rust Streaming Engine',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: c.textMuted,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
                         ),
-                        Text(
-                          '${widget.session.connectionName} · Pure-Rust Streaming Engine',
-                          style: TextStyle(fontSize: 11.5, color: c.textMuted),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(
-                        value: 'backup',
-                        icon: Icon(Icons.cloud_download_outlined, size: 15),
-                        label: Text('Backup'),
                       ),
-                      ButtonSegment(
-                        value: 'restore',
-                        icon: Icon(Icons.restore_rounded, size: 15),
-                        label: Text('Restore'),
+                      if (!isCompactPhone) ...[
+                        const SizedBox(width: 8),
+                        tabSwitcher,
+                      ],
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: 'Close',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close_rounded, size: 19),
                       ),
                     ],
-                    selected: {_tab},
-                    onSelectionChanged: (s) => setState(() => _tab = s.first),
-                    style: const ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                    ),
                   ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: 'Close',
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded, size: 19),
-                  ),
+                  if (isCompactPhone) ...[
+                    const SizedBox(height: 10),
+                    SizedBox(width: double.infinity, child: tabSwitcher),
+                  ],
                 ],
               ),
             ),
@@ -665,7 +697,11 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                     ),
                     const SizedBox(height: 12),
                   ],
-                  Row(
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    runSpacing: 4,
                     children: [
                       Text(
                         'TABLES (${_selectedTables.length}/${_visibleTables.length})',
@@ -676,15 +712,20 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                           color: c.textMuted,
                         ),
                       ),
-                      const Spacer(),
-                      TextButton(
-                        onPressed:
-                            () => setState(() => _selectAllVisibleTables()),
-                        child: const Text('Select All'),
-                      ),
-                      TextButton(
-                        onPressed: () => setState(() => _selectedTables.clear()),
-                        child: const Text('Clear'),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextButton(
+                            onPressed:
+                                () => setState(() => _selectAllVisibleTables()),
+                            child: const Text('Select All'),
+                          ),
+                          TextButton(
+                            onPressed:
+                                () => setState(() => _selectedTables.clear()),
+                            child: const Text('Clear'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -803,7 +844,10 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                   ),
                   if (_mode != DbBackupMode.structureOnly) ...[
                     const SizedBox(height: 10),
-                    Row(
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           'Batch INSERT rows:',
@@ -812,16 +856,12 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                             color: c.textSecondary,
                           ),
                         ),
-                        const SizedBox(width: 8),
                         for (final b in const [100, 200, 500])
-                          Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: ChoiceChip(
-                              label: Text('$b'),
-                              selected: _batchSize == b,
-                              visualDensity: VisualDensity.compact,
-                              onSelected: (_) => setState(() => _batchSize = b),
-                            ),
+                          ChoiceChip(
+                            label: Text('$b'),
+                            selected: _batchSize == b,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) => setState(() => _batchSize = b),
                           ),
                       ],
                     ),
@@ -873,40 +913,45 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
           ),
         ),
         Container(
-          padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
           decoration: BoxDecoration(
             border: Border(top: BorderSide(color: c.border)),
           ),
-          child: Row(
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Expanded(
-                child: Text(
-                  'Works in Read, Read-Write & Full modes',
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, color: c.textMuted),
-                ),
+              Text(
+                'Works in Read, Read-Write & Full modes',
+                style: TextStyle(fontSize: 11.5, color: c.textMuted),
               ),
-              const SizedBox(width: 10),
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Close'),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.icon(
-                key: const Key('backup_start_btn'),
-                onPressed: canStart ? _executeBackup : null,
-                icon:
-                    _runningBackup
-                        ? const SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                        : const Icon(Icons.backup_rounded, size: 17),
-                label: Text(_runningBackup ? 'Backing up...' : 'Start Backup'),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Close'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    key: const Key('backup_start_btn'),
+                    onPressed: canStart ? _executeBackup : null,
+                    icon:
+                        _runningBackup
+                            ? const SizedBox(
+                              width: 15,
+                              height: 15,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                            : const Icon(Icons.backup_rounded, size: 17),
+                    label: Text(_runningBackup ? 'Backing up...' : 'Start Backup'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -1148,18 +1193,20 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
           ),
         ),
         Container(
-          padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
           decoration: BoxDecoration(
             border: Border(top: BorderSide(color: c.border)),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
             children: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
                 child: const Text('Close'),
               ),
-              const SizedBox(width: 8),
               FilledButton.icon(
                 key: const Key('restore_start_btn'),
                 style: FilledButton.styleFrom(

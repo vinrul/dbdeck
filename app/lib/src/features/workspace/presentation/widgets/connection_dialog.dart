@@ -574,7 +574,10 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
     }).toList();
   }
 
-  Widget _buildEnginePickerStep(DbDeckColors c) {
+  Widget _buildEnginePickerStep(
+    DbDeckColors c, {
+    required bool isCompactPhone,
+  }) {
     final engines = _filteredEngines();
     final categories = <({DbEngineCategory? cat, String label, int count})>[
       (cat: null, label: 'All', count: DbEngineKind.values.length),
@@ -582,12 +585,159 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
         (cat: cat, label: cat.label, count: cat.engines.length),
     ];
 
+    Widget buildEngineGridOrList() {
+      if (engines.isEmpty) {
+        return Center(
+          child: Text(
+            'No matching database engines.',
+            style: TextStyle(color: c.textMuted),
+          ),
+        );
+      }
+      if (_gridView) {
+        return GridView.builder(
+          padding: EdgeInsets.all(isCompactPhone ? 12 : 16),
+          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: isCompactPhone ? 180 : 155,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: isCompactPhone ? 1.08 : 1.05,
+          ),
+          itemCount: engines.length,
+          itemBuilder: (ctx, idx) {
+            final kind = engines[idx];
+            final selected = _engine == kind;
+            return InkWell(
+              key: Key('engine_chip_${kind.name}'),
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => _handleEngineCardTap(kind),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color:
+                      selected
+                          ? c.accentSoft.withValues(alpha: 0.45)
+                          : c.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: selected ? c.accent : c.border,
+                    width: selected ? 1.8 : 1.0,
+                  ),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    DbEngineIcon(
+                      engine: kind,
+                      size: isCompactPhone ? 34 : 40,
+                      showBadge: true,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      kind.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? c.accent : c.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _engineSubtitle(kind),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: c.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      }
+      return ListView.separated(
+        padding: EdgeInsets.all(isCompactPhone ? 12 : 14),
+        itemCount: engines.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 8),
+        itemBuilder: (ctx, idx) {
+          final kind = engines[idx];
+          final selected = _engine == kind;
+          return InkWell(
+            key: Key('engine_chip_${kind.name}'),
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => _handleEngineCardTap(kind),
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              decoration: BoxDecoration(
+                color:
+                    selected
+                        ? c.accentSoft.withValues(alpha: 0.45)
+                        : c.surfaceSubtle,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: selected ? c.accent : c.border,
+                  width: selected ? 1.6 : 1.0,
+                ),
+              ),
+              child: Row(
+                children: [
+                  DbEngineIcon(
+                    engine: kind,
+                    size: 30,
+                    showBadge: true,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          kind.label,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: selected ? c.accent : c.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          _engineSubtitle(kind),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: c.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (selected)
+                    Icon(
+                      Icons.check_circle_rounded,
+                      size: 18,
+                      color: c.accent,
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Wizard Step 1 Header
         Container(
-          padding: const EdgeInsets.fromLTRB(20, 14, 12, 12),
+          padding: EdgeInsets.fromLTRB(isCompactPhone ? 14 : 20, 12, 10, 10),
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: c.border)),
           ),
@@ -608,7 +758,12 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
         ),
         // View Toggle + Search Bar
         Container(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          padding: EdgeInsets.fromLTRB(
+            isCompactPhone ? 12 : 16,
+            10,
+            isCompactPhone ? 12 : 16,
+            10,
+          ),
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: c.border)),
           ),
@@ -691,248 +846,158 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
             ],
           ),
         ),
-        // 2-Pane Split: Left Category Rail | Right Database Cards
-        Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Left Category Rail
-              Container(
-                width: 192,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: c.surfaceSubtle.withValues(alpha: 0.45),
-                  border: Border(right: BorderSide(color: c.border)),
-                ),
-                child: ListView(
-                  children: [
-                    for (final entry in categories)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: InkWell(
-                          key: Key(
-                            'engine_category_${entry.cat?.name ?? 'all'}',
-                          ),
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () {
-                            setState(() {
-                              _selectedCategory = entry.cat;
-                              final visible = _filteredEngines();
-                              if (visible.isNotEmpty &&
-                                  !visible.contains(_engine)) {
-                                _selectEngine(visible.first);
-                              }
-                            });
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 9,
+        if (isCompactPhone) ...[
+          // Compact Smartphone: horizontal category pills above full-width grid
+          Container(
+            height: 46,
+            decoration: BoxDecoration(
+              color: c.surfaceSubtle.withValues(alpha: 0.45),
+              border: Border(bottom: BorderSide(color: c.border)),
+            ),
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              itemCount: categories.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 6),
+              itemBuilder: (ctx, idx) {
+                final entry = categories[idx];
+                final active = _selectedCategory == entry.cat;
+                return InkWell(
+                  key: Key('engine_category_${entry.cat?.name ?? 'all'}'),
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () {
+                    setState(() {
+                      _selectedCategory = entry.cat;
+                      final visible = _filteredEngines();
+                      if (visible.isNotEmpty && !visible.contains(_engine)) {
+                        _selectEngine(visible.first);
+                      }
+                    });
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 5,
+                    ),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: active ? c.accentSoft : c.surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: active ? c.accent : c.border,
+                      ),
+                    ),
+                    child: Text(
+                      '${entry.label} (${entry.count})',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                        color: active ? c.accent : c.textSecondary,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          Expanded(child: buildEngineGridOrList()),
+        ] else ...[
+          // Tablet & Desktop 2-Pane Split: Left Category Rail | Right Database Cards
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  width: 192,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: c.surfaceSubtle.withValues(alpha: 0.45),
+                    border: Border(right: BorderSide(color: c.border)),
+                  ),
+                  child: ListView(
+                    children: [
+                      for (final entry in categories)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: InkWell(
+                            key: Key(
+                              'engine_category_${entry.cat?.name ?? 'all'}',
                             ),
-                            decoration: BoxDecoration(
-                              color:
-                                  _selectedCategory == entry.cat
-                                      ? c.accentSoft
-                                      : Colors.transparent,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    entry.label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () {
+                              setState(() {
+                                _selectedCategory = entry.cat;
+                                final visible = _filteredEngines();
+                                if (visible.isNotEmpty &&
+                                    !visible.contains(_engine)) {
+                                  _selectEngine(visible.first);
+                                }
+                              });
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    _selectedCategory == entry.cat
+                                        ? c.accentSoft
+                                        : Colors.transparent,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      entry.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight:
+                                            _selectedCategory == entry.cat
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                        color:
+                                            _selectedCategory == entry.cat
+                                                ? c.accent
+                                                : c.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${entry.count}',
                                     style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight:
-                                          _selectedCategory == entry.cat
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
+                                      fontFamily: DbDeckTheme.monoFontFamily,
+                                      fontSize: 11,
                                       color:
                                           _selectedCategory == entry.cat
                                               ? c.accent
-                                              : c.textSecondary,
+                                              : c.textMuted,
                                     ),
                                   ),
-                                ),
-                                Text(
-                                  '${entry.count}',
-                                  style: TextStyle(
-                                    fontFamily: DbDeckTheme.monoFontFamily,
-                                    fontSize: 11,
-                                    color:
-                                        _selectedCategory == entry.cat
-                                            ? c.accent
-                                            : c.textMuted,
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              // Right Database Engine Grid / List
-              Expanded(
-                child:
-                    engines.isEmpty
-                        ? Center(
-                          child: Text(
-                            'No matching database engines.',
-                            style: TextStyle(color: c.textMuted),
-                          ),
-                        )
-                        : _gridView
-                        ? GridView.builder(
-                          padding: const EdgeInsets.all(16),
-                          gridDelegate:
-                              const SliverGridDelegateWithMaxCrossAxisExtent(
-                                maxCrossAxisExtent: 155,
-                                mainAxisSpacing: 10,
-                                crossAxisSpacing: 10,
-                                childAspectRatio: 1.05,
-                              ),
-                          itemCount: engines.length,
-                          itemBuilder: (ctx, idx) {
-                            final kind = engines[idx];
-                            final selected = _engine == kind;
-                            return InkWell(
-                              key: Key('engine_chip_${kind.name}'),
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () => _handleEngineCardTap(kind),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 140),
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color:
-                                      selected
-                                          ? c.accentSoft.withValues(alpha: 0.45)
-                                          : c.surfaceSubtle,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: selected ? c.accent : c.border,
-                                    width: selected ? 1.8 : 1.0,
-                                  ),
-                                ),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    DbEngineIcon(
-                                      engine: kind,
-                                      size: 40,
-                                      showBadge: true,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      kind.label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        color:
-                                            selected ? c.accent : c.textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      _engineSubtitle(kind),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: c.textMuted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        )
-                        : ListView.separated(
-                          padding: const EdgeInsets.all(14),
-                          itemCount: engines.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
-                          itemBuilder: (ctx, idx) {
-                            final kind = engines[idx];
-                            final selected = _engine == kind;
-                            return InkWell(
-                              key: Key('engine_chip_${kind.name}'),
-                              borderRadius: BorderRadius.circular(10),
-                              onTap: () => _handleEngineCardTap(kind),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  color:
-                                      selected
-                                          ? c.accentSoft.withValues(alpha: 0.45)
-                                          : c.surfaceSubtle,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: selected ? c.accent : c.border,
-                                    width: selected ? 1.6 : 1.0,
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    DbEngineIcon(
-                                      engine: kind,
-                                      size: 30,
-                                      showBadge: true,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            kind.label,
-                                            style: TextStyle(
-                                              fontSize: 13.5,
-                                              fontWeight: FontWeight.w700,
-                                              color:
-                                                  selected
-                                                      ? c.accent
-                                                      : c.textPrimary,
-                                            ),
-                                          ),
-                                          Text(
-                                            _engineSubtitle(kind),
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              color: c.textMuted,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    if (selected)
-                                      Icon(
-                                        Icons.check_circle_rounded,
-                                        size: 18,
-                                        color: c.accent,
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-              ),
-            ],
+                Expanded(child: buildEngineGridOrList()),
+              ],
+            ),
           ),
-        ),
+        ],
         // Wizard Step 1 Footer
         Container(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+          padding: EdgeInsets.fromLTRB(
+            isCompactPhone ? 12 : 20,
+            10,
+            isCompactPhone ? 12 : 20,
+            12,
+          ),
           decoration: BoxDecoration(
             border: Border(top: BorderSide(color: c.border)),
           ),
@@ -942,7 +1007,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Selected: ${_engine.label}',
+                  isCompactPhone ? _engine.label : 'Selected: ${_engine.label}',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12.5,
@@ -955,7 +1020,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                 onPressed: () => Navigator.of(context).pop(),
                 child: const Text('Cancel'),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               FilledButton(
                 key: const Key('wizard_next_btn'),
                 onPressed: () => setState(() => _step = 1),
@@ -975,7 +1040,33 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
     );
   }
 
-  Widget _buildLocalFileDatabaseSection(DbDeckColors c) {
+  Widget _adaptiveFieldPair({
+    required bool stack,
+    required Widget first,
+    required Widget second,
+    int firstFlex = 1,
+    int secondFlex = 1,
+    double gap = 12,
+  }) {
+    if (stack) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [first, SizedBox(height: gap), second],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(flex: firstFlex, child: first),
+        SizedBox(width: gap),
+        Expanded(flex: secondFlex, child: second),
+      ],
+    );
+  }
+
+  Widget _buildLocalFileDatabaseSection(
+    DbDeckColors c, {
+    required bool isCompactPhone,
+  }) {
     final extLabel = LocalDbStorage.defaultExtension(_engine);
     final isDuck = _engine == DbEngineKind.duckDb;
     final pathText = _sqlitePathCtrl.text.trim();
@@ -1016,21 +1107,34 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
             width: double.infinity,
             child: SegmentedButton<_LocalDbMode>(
               key: const Key('local_db_mode_selector'),
-              segments: const [
+              showSelectedIcon: !isCompactPhone,
+              segments: [
                 ButtonSegment(
                   value: _LocalDbMode.createNew,
-                  icon: Icon(Icons.add_circle_outline_rounded, size: 16),
-                  label: Text('Create New'),
+                  icon:
+                      isCompactPhone
+                          ? null
+                          : const Icon(
+                            Icons.add_circle_outline_rounded,
+                            size: 16,
+                          ),
+                  label: const Text('Create New'),
                 ),
                 ButtonSegment(
                   value: _LocalDbMode.openExisting,
-                  icon: Icon(Icons.folder_open_rounded, size: 16),
-                  label: Text('Open File'),
+                  icon:
+                      isCompactPhone
+                          ? null
+                          : const Icon(Icons.folder_open_rounded, size: 16),
+                  label: const Text('Open File'),
                 ),
                 ButtonSegment(
                   value: _LocalDbMode.inMemory,
-                  icon: Icon(Icons.memory_rounded, size: 16),
-                  label: Text('In-Memory'),
+                  icon:
+                      isCompactPhone
+                          ? null
+                          : const Icon(Icons.memory_rounded, size: 16),
+                  label: const Text('In-Memory'),
                 ),
               ],
               selected: {_localDbMode},
@@ -1082,54 +1186,97 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                           : null,
             ),
             const SizedBox(height: 10),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    key: const Key('sqlite_path_field'),
-                    controller: _sqlitePathCtrl,
-                    style: const TextStyle(
-                      fontFamily: DbDeckTheme.monoFontFamily,
-                      fontSize: 12,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: 'Destination File Path',
-                      hintText:
-                          isDuck
-                              ? '/path/to/analytics.duckdb'
-                              : '/path/to/app.db',
-                    ),
-                    onChanged: (_) {
-                      setState(() {
-                        _customCreatePath = true;
-                      });
-                    },
-                    validator: (v) {
-                      if (_localDbMode != _LocalDbMode.createNew) return null;
-                      final trimmed = v?.trim() ?? '';
-                      if (trimmed.isEmpty || trimmed == ':memory:') {
-                        return 'Enter a file path for the new database';
-                      }
-                      return null;
-                    },
+            if (isCompactPhone) ...[
+              TextFormField(
+                key: const Key('sqlite_path_field'),
+                controller: _sqlitePathCtrl,
+                style: const TextStyle(
+                  fontFamily: DbDeckTheme.monoFontFamily,
+                  fontSize: 12,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Destination File Path',
+                  hintText:
+                      isDuck
+                          ? '/path/to/analytics.duckdb'
+                          : '/path/to/app.db',
+                ),
+                onChanged: (_) {
+                  setState(() {
+                    _customCreatePath = true;
+                  });
+                },
+                validator: (v) {
+                  if (_localDbMode != _LocalDbMode.createNew) return null;
+                  final trimmed = v?.trim() ?? '';
+                  if (trimmed.isEmpty || trimmed == ':memory:') {
+                    return 'Enter a file path for the new database';
+                  }
+                  return null;
+                },
+              ),
+              if (!LocalDbStorage.isMobile ||
+                  widget.onPickNewDbPath != null) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton.icon(
+                    key: const Key('create_db_save_as_btn'),
+                    onPressed: _pickNewDatabaseSaveLocation,
+                    icon: const Icon(Icons.save_as_outlined, size: 17),
+                    label: const Text('Save As...'),
                   ),
                 ),
-                if (!LocalDbStorage.isMobile ||
-                    widget.onPickNewDbPath != null) ...[
-                  const SizedBox(width: 10),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: OutlinedButton.icon(
-                      key: const Key('create_db_save_as_btn'),
-                      onPressed: _pickNewDatabaseSaveLocation,
-                      icon: const Icon(Icons.save_as_outlined, size: 17),
-                      label: const Text('Save As...'),
+              ],
+            ] else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      key: const Key('sqlite_path_field'),
+                      controller: _sqlitePathCtrl,
+                      style: const TextStyle(
+                        fontFamily: DbDeckTheme.monoFontFamily,
+                        fontSize: 12,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: 'Destination File Path',
+                        hintText:
+                            isDuck
+                                ? '/path/to/analytics.duckdb'
+                                : '/path/to/app.db',
+                      ),
+                      onChanged: (_) {
+                        setState(() {
+                          _customCreatePath = true;
+                        });
+                      },
+                      validator: (v) {
+                        if (_localDbMode != _LocalDbMode.createNew) return null;
+                        final trimmed = v?.trim() ?? '';
+                        if (trimmed.isEmpty || trimmed == ':memory:') {
+                          return 'Enter a file path for the new database';
+                        }
+                        return null;
+                      },
                     ),
                   ),
+                  if (!LocalDbStorage.isMobile ||
+                      widget.onPickNewDbPath != null) ...[
+                    const SizedBox(width: 10),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: OutlinedButton.icon(
+                        key: const Key('create_db_save_as_btn'),
+                        onPressed: _pickNewDatabaseSaveLocation,
+                        icon: const Icon(Icons.save_as_outlined, size: 17),
+                        label: const Text('Save As...'),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
-            ),
+              ),
             const SizedBox(height: 8),
             if (targetExists)
               Container(
@@ -1172,48 +1319,85 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                 ),
               ),
           ] else if (_localDbMode == _LocalDbMode.openExisting) ...[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    key: const Key('sqlite_path_field'),
-                    controller: _sqlitePathCtrl,
-                    style: const TextStyle(
-                      fontFamily: DbDeckTheme.monoFontFamily,
-                      fontSize: 12,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: 'Existing ${_engine.label} File Path',
-                      hintText:
-                          isDuck
-                              ? '/path/to/analytics.duckdb'
-                              : '/path/to/app.db',
-                    ),
-                    validator: (v) {
-                      if (_localDbMode != _LocalDbMode.openExisting) {
+            if (isCompactPhone) ...[
+              TextFormField(
+                key: const Key('sqlite_path_field'),
+                controller: _sqlitePathCtrl,
+                style: const TextStyle(
+                  fontFamily: DbDeckTheme.monoFontFamily,
+                  fontSize: 12,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Existing ${_engine.label} File Path',
+                  hintText:
+                      isDuck
+                          ? '/path/to/analytics.duckdb'
+                          : '/path/to/app.db',
+                ),
+                validator: (v) {
+                  if (_localDbMode != _LocalDbMode.openExisting) {
+                    return null;
+                  }
+                  final trimmed = v?.trim() ?? '';
+                  if (trimmed.isEmpty || trimmed == ':memory:') {
+                    return 'Choose or enter an existing database file path';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
+                  key: const Key('open_db_choose_file_btn'),
+                  onPressed: _pickSqliteFile,
+                  icon: const Icon(Icons.folder_open_rounded, size: 17),
+                  label: const Text('Choose File'),
+                ),
+              ),
+            ] else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      key: const Key('sqlite_path_field'),
+                      controller: _sqlitePathCtrl,
+                      style: const TextStyle(
+                        fontFamily: DbDeckTheme.monoFontFamily,
+                        fontSize: 12,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: 'Existing ${_engine.label} File Path',
+                        hintText:
+                            isDuck
+                                ? '/path/to/analytics.duckdb'
+                                : '/path/to/app.db',
+                      ),
+                      validator: (v) {
+                        if (_localDbMode != _LocalDbMode.openExisting) {
+                          return null;
+                        }
+                        final trimmed = v?.trim() ?? '';
+                        if (trimmed.isEmpty || trimmed == ':memory:') {
+                          return 'Choose or enter an existing database file path';
+                        }
                         return null;
-                      }
-                      final trimmed = v?.trim() ?? '';
-                      if (trimmed.isEmpty || trimmed == ':memory:') {
-                        return 'Choose or enter an existing database file path';
-                      }
-                      return null;
-                    },
+                      },
+                    ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: OutlinedButton.icon(
-                    key: const Key('open_db_choose_file_btn'),
-                    onPressed: _pickSqliteFile,
-                    icon: const Icon(Icons.folder_open_rounded, size: 17),
-                    label: const Text('Choose File'),
+                  const SizedBox(width: 10),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: OutlinedButton.icon(
+                      key: const Key('open_db_choose_file_btn'),
+                      onPressed: _pickSqliteFile,
+                      icon: const Icon(Icons.folder_open_rounded, size: 17),
+                      label: const Text('Choose File'),
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
             const SizedBox(height: 6),
             CheckboxListTile(
               key: const Key('open_db_import_workspace_checkbox'),
@@ -1291,26 +1475,43 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
   @override
   Widget build(BuildContext context) {
     final c = context.deckColors;
+    final screenSize = MediaQuery.sizeOf(context);
+    final isCompactPhone = screenSize.width < 600;
 
     return Dialog(
       backgroundColor: c.surface,
+      insetPadding:
+          isCompactPhone
+              ? const EdgeInsets.symmetric(horizontal: 10, vertical: 16)
+              : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: c.border),
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: _step == 0 ? 740 : 660,
-          maxHeight: _step == 0 ? 580 : 760,
+          maxWidth:
+              isCompactPhone
+                  ? screenSize.width
+                  : (_step == 0 ? 740 : 660),
+          maxHeight:
+              isCompactPhone
+                  ? screenSize.height * 0.92
+                  : (_step == 0 ? 580 : 760),
         ),
         child:
             _step == 0
-                ? _buildEnginePickerStep(c)
+                ? _buildEnginePickerStep(c, isCompactPhone: isCompactPhone)
                 : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Container(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+                      padding: EdgeInsets.fromLTRB(
+                        isCompactPhone ? 12 : 20,
+                        14,
+                        10,
+                        12,
+                      ),
                       decoration: BoxDecoration(
                         border: Border(bottom: BorderSide(color: c.border)),
                       ),
@@ -1327,7 +1528,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                           ],
                           DbEngineIcon(
                             engine: _engine,
-                            size: 32,
+                            size: isCompactPhone ? 28 : 32,
                             showBadge: true,
                           ),
                           const SizedBox(width: 10),
@@ -1340,7 +1541,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                                       ? 'New ${_engine.label} Connection'
                                       : 'Edit ${_engine.label} Connection',
                                   style: TextStyle(
-                                    fontSize: 16,
+                                    fontSize: isCompactPhone ? 15 : 16,
                                     fontWeight: FontWeight.w700,
                                     color: c.textPrimary,
                                   ),
@@ -1366,174 +1567,151 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                       child: Form(
                         key: _formKey,
                         child: ListView(
-                          padding: const EdgeInsets.all(20),
+                          padding: EdgeInsets.all(isCompactPhone ? 14 : 20),
                           children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: TextFormField(
-                            controller: _nameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Connection Name',
-                            ),
-                            validator:
-                                (v) =>
-                                    (v == null || v.trim().isEmpty)
-                                        ? 'Required'
-                                        : null,
-                          ),
+                    _adaptiveFieldPair(
+                      stack: isCompactPhone,
+                      firstFlex: 2,
+                      secondFlex: 1,
+                      first: TextFormField(
+                        controller: _nameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Connection Name',
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: DropdownButtonFormField<DbEnvironmentTag>(
-                            value: _environment,
-                            decoration: const InputDecoration(
-                              labelText: 'Environment',
-                            ),
-                            items:
-                                DbEnvironmentTag.values
-                                    .map(
-                                      (e) => DropdownMenuItem(
-                                        value: e,
-                                        child: Text(e.label),
-                                      ),
-                                    )
-                                    .toList(),
-                            onChanged: (v) {
-                              if (v != null) {
-                                setState(() {
-                                  _environment = v;
-                                  if (!_accessModeCustomized) {
-                                    _accessMode = DbAccessMode.recommendedFor(
-                                      v,
-                                    );
-                                  }
-                                });
+                        validator:
+                            (v) =>
+                                (v == null || v.trim().isEmpty)
+                                    ? 'Required'
+                                    : null,
+                      ),
+                      second: DropdownButtonFormField<DbEnvironmentTag>(
+                        value: _environment,
+                        decoration: const InputDecoration(
+                          labelText: 'Environment',
+                        ),
+                        items:
+                            DbEnvironmentTag.values
+                                .map(
+                                  (e) => DropdownMenuItem(
+                                    value: e,
+                                    child: Text(e.label),
+                                  ),
+                                )
+                                .toList(),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() {
+                              _environment = v;
+                              if (!_accessModeCustomized) {
+                                _accessMode = DbAccessMode.recommendedFor(v);
                               }
-                            },
-                          ),
-                        ),
-                      ],
+                            });
+                          }
+                        },
+                      ),
                     ),
                     const SizedBox(height: 14),
                     if (_engine.isFileBased) ...[
-                      _buildLocalFileDatabaseSection(c),
+                      _buildLocalFileDatabaseSection(
+                        c,
+                        isCompactPhone: isCompactPhone,
+                      ),
                     ] else ...[
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: TextFormField(
-                              controller: _hostCtrl,
-                              decoration: InputDecoration(
-                                labelText:
-                                    _engine == DbEngineKind.mongoDb
-                                        ? 'Host (or mongodb:// URI)'
-                                        : 'Host',
-                                hintText:
-                                    _engine == DbEngineKind.mongoDb
-                                        ? '127.0.0.1 or mongodb+srv://...'
-                                        : '127.0.0.1',
-                              ),
-                              validator:
-                                  (v) =>
-                                      (v == null || v.trim().isEmpty)
-                                          ? 'Required'
-                                          : null,
-                            ),
+                      _adaptiveFieldPair(
+                        stack: isCompactPhone,
+                        firstFlex: 3,
+                        secondFlex: 1,
+                        first: TextFormField(
+                          controller: _hostCtrl,
+                          decoration: InputDecoration(
+                            labelText:
+                                _engine == DbEngineKind.mongoDb
+                                    ? 'Host (or mongodb:// URI)'
+                                    : 'Host',
+                            hintText:
+                                _engine == DbEngineKind.mongoDb
+                                    ? '127.0.0.1 or mongodb+srv://...'
+                                    : '127.0.0.1',
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextFormField(
-                              controller: _portCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'Port',
-                              ),
-                            ),
-                          ),
-                        ],
+                          validator:
+                              (v) =>
+                                  (v == null || v.trim().isEmpty)
+                                      ? 'Required'
+                                      : null,
+                        ),
+                        second: TextFormField(
+                          controller: _portCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Port'),
+                        ),
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _databaseCtrl,
-                              decoration: InputDecoration(
-                                labelText:
-                                    _engine == DbEngineKind.redis
-                                        ? 'DB Index (0–15)'
-                                        : 'Database Name',
-                                hintText:
-                                    _engine == DbEngineKind.redis
-                                        ? '0'
-                                        : (_engine == DbEngineKind.mongoDb
-                                            ? 'admin'
-                                            : null),
-                              ),
-                            ),
+                      _adaptiveFieldPair(
+                        stack: isCompactPhone,
+                        first: TextFormField(
+                          controller: _databaseCtrl,
+                          decoration: InputDecoration(
+                            labelText:
+                                _engine == DbEngineKind.redis
+                                    ? 'DB Index (0–15)'
+                                    : 'Database Name',
+                            hintText:
+                                _engine == DbEngineKind.redis
+                                    ? '0'
+                                    : (_engine == DbEngineKind.mongoDb
+                                        ? 'admin'
+                                        : null),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: DropdownButtonFormField<DbSslMode>(
-                              value: _sslMode,
-                              decoration: const InputDecoration(
-                                labelText: 'TLS / SSL Mode',
-                              ),
-                              items:
-                                  DbSslMode.values
-                                      .map(
-                                        (m) => DropdownMenuItem(
-                                          value: m,
-                                          child: Text(m.label),
-                                        ),
-                                      )
-                                      .toList(),
-                              onChanged: (v) {
-                                if (v != null) setState(() => _sslMode = v);
-                              },
-                            ),
+                        ),
+                        second: DropdownButtonFormField<DbSslMode>(
+                          value: _sslMode,
+                          decoration: const InputDecoration(
+                            labelText: 'TLS / SSL Mode',
                           ),
-                        ],
+                          items:
+                              DbSslMode.values
+                                  .map(
+                                    (m) => DropdownMenuItem(
+                                      value: m,
+                                      child: Text(m.label),
+                                    ),
+                                  )
+                                  .toList(),
+                          onChanged: (v) {
+                            if (v != null) setState(() => _sslMode = v);
+                          },
+                        ),
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _userCtrl,
-                              decoration: InputDecoration(
-                                labelText:
-                                    _engine == DbEngineKind.redis
-                                        ? 'Username (ACL optional)'
-                                        : 'Username',
-                              ),
+                      _adaptiveFieldPair(
+                        stack: isCompactPhone,
+                        first: TextFormField(
+                          controller: _userCtrl,
+                          decoration: InputDecoration(
+                            labelText:
+                                _engine == DbEngineKind.redis
+                                    ? 'Username (ACL optional)'
+                                    : 'Username',
+                          ),
+                        ),
+                        second: TextFormField(
+                          key: const Key('db_password_field'),
+                          controller: _passCtrl,
+                          obscureText: _obscureDbPassword,
+                          decoration: InputDecoration(
+                            labelText: 'Password',
+                            suffixIcon: _passwordVisibilityToggle(
+                              buttonKey: const Key('db_password_toggle'),
+                              obscured: _obscureDbPassword,
+                              onToggle:
+                                  () => setState(
+                                    () =>
+                                        _obscureDbPassword =
+                                            !_obscureDbPassword,
+                                  ),
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextFormField(
-                              key: const Key('db_password_field'),
-                              controller: _passCtrl,
-                              obscureText: _obscureDbPassword,
-                              decoration: InputDecoration(
-                                labelText: 'Password',
-                                suffixIcon: _passwordVisibilityToggle(
-                                  buttonKey: const Key('db_password_toggle'),
-                                  obscured: _obscureDbPassword,
-                                  onToggle:
-                                      () => setState(
-                                        () =>
-                                            _obscureDbPassword =
-                                                !_obscureDbPassword,
-                                      ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                       const SizedBox(height: 14),
                       // SSH Tunnel Section
@@ -1855,21 +2033,40 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                             width: double.infinity,
                             child: SegmentedButton<DbAccessMode>(
                               key: const Key('access_mode_selector'),
-                              segments: const [
+                              showSelectedIcon: !isCompactPhone,
+                              segments: [
                                 ButtonSegment(
                                   value: DbAccessMode.read,
-                                  icon: Icon(Icons.visibility_outlined, size: 16),
-                                  label: Text('Read'),
+                                  icon:
+                                      isCompactPhone
+                                          ? null
+                                          : const Icon(
+                                            Icons.visibility_outlined,
+                                            size: 16,
+                                          ),
+                                  label: const Text('Read'),
                                 ),
                                 ButtonSegment(
                                   value: DbAccessMode.readWrite,
-                                  icon: Icon(Icons.edit_note_rounded, size: 16),
-                                  label: Text('Read-Write'),
+                                  icon:
+                                      isCompactPhone
+                                          ? null
+                                          : const Icon(
+                                            Icons.edit_note_rounded,
+                                            size: 16,
+                                          ),
+                                  label: const Text('Read-Write'),
                                 ),
                                 ButtonSegment(
                                   value: DbAccessMode.full,
-                                  icon: Icon(Icons.admin_panel_settings_outlined, size: 16),
-                                  label: Text('Full'),
+                                  icon:
+                                      isCompactPhone
+                                          ? null
+                                          : const Icon(
+                                            Icons.admin_panel_settings_outlined,
+                                            size: 16,
+                                          ),
+                                  label: const Text('Full'),
                                 ),
                               ],
                               selected: {_accessMode},

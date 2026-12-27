@@ -109,8 +109,13 @@ class _ExportTableDialogState extends State<ExportTableDialog> {
                 ? '${_output!.substring(0, 4000)}\n... (${_output!.length} chars total)'
                 : _output!);
 
+    final isCompactPhone = MediaQuery.sizeOf(context).width < 600;
     return AlertDialog(
       backgroundColor: c.surface,
+      insetPadding:
+          isCompactPhone
+              ? const EdgeInsets.symmetric(horizontal: 10, vertical: 16)
+              : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
       title: Row(
         children: [
           Icon(Icons.download_rounded, color: c.accent, size: 20),
@@ -123,9 +128,11 @@ class _ExportTableDialogState extends State<ExportTableDialog> {
           ),
         ],
       ),
-      content: SizedBox(
-        width: 580,
-        child: SingleChildScrollView(
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 580),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -226,6 +233,7 @@ class _ExportTableDialogState extends State<ExportTableDialog> {
             ],
           ),
         ),
+      ),
       ),
       actions: [
         TextButton(
@@ -445,8 +453,13 @@ class _ImportRowsDialogState extends State<ImportRowsDialog> {
     final c = context.deckColors;
     final mappedCount = _columnMap.values.where((v) => v != null).length;
 
+    final isCompactPhone = MediaQuery.sizeOf(context).width < 600;
     return AlertDialog(
       backgroundColor: c.surface,
+      insetPadding:
+          isCompactPhone
+              ? const EdgeInsets.symmetric(horizontal: 10, vertical: 16)
+              : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
       title: Row(
         children: [
           Icon(Icons.upload_file_rounded, color: c.accent, size: 20),
@@ -459,9 +472,11 @@ class _ImportRowsDialogState extends State<ImportRowsDialog> {
           ),
         ],
       ),
-      content: SizedBox(
-        width: 580,
-        child: SingleChildScrollView(
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 580),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -591,6 +606,7 @@ class _ImportRowsDialogState extends State<ImportRowsDialog> {
           ),
         ),
       ),
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
@@ -651,8 +667,13 @@ class _RunSqlScriptDialogState extends State<RunSqlScriptDialog> {
   @override
   Widget build(BuildContext context) {
     final c = context.deckColors;
+    final isCompactPhone = MediaQuery.sizeOf(context).width < 600;
     return AlertDialog(
       backgroundColor: c.surface,
+      insetPadding:
+          isCompactPhone
+              ? const EdgeInsets.symmetric(horizontal: 10, vertical: 16)
+              : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
       title: Row(
         children: [
           Icon(Icons.description_outlined, color: c.accent, size: 20),
@@ -660,9 +681,11 @@ class _RunSqlScriptDialogState extends State<RunSqlScriptDialog> {
           const Expanded(child: Text('Run SQL Script (.sql)')),
         ],
       ),
-      content: SizedBox(
-        width: 580,
-        child: Column(
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 580),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -705,6 +728,7 @@ class _RunSqlScriptDialogState extends State<RunSqlScriptDialog> {
             ),
           ],
         ),
+      ),
       ),
       actions: [
         TextButton(

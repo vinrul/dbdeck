@@ -278,15 +278,24 @@ class _CreateTableDialogState extends State<CreateTableDialog> {
   Widget build(BuildContext context) {
     final c = context.deckColors;
     final presets = presetTypesForEngine(widget.engine);
+    final screenSize = MediaQuery.sizeOf(context);
+    final isCompactPhone = screenSize.width < 600;
 
     return Dialog(
       backgroundColor: c.surface,
+      insetPadding:
+          isCompactPhone
+              ? const EdgeInsets.symmetric(horizontal: 10, vertical: 16)
+              : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: c.border),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 740, maxHeight: 720),
+        constraints: BoxConstraints(
+          maxWidth: isCompactPhone ? screenSize.width : 740,
+          maxHeight: isCompactPhone ? screenSize.height * 0.92 : 720,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
