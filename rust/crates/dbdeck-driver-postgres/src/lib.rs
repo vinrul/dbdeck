@@ -441,7 +441,132 @@ impl DatabaseSession for PostgresSession {
             });
         }
 
-        let tree = schemas
+        // Functions, Procedures & Aggregate Functions (PostgreSQL 11+ prokind)
+        if let Ok(proc_rows) = client
+            .query(
+                "SELECT n.nspname,
+                        p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS sig,
+                        p.prokind::text,
+                        p.oid::bigint
+                 FROM pg_catalog.pg_proc p
+                 JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+                 WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+                   AND n.nspname NOT LIKE 'pg_toast%'
+                   AND n.nspname NOT LIKE 'pg_temp%'
+                   AND p.prokind IN ('f', 'p', 'a')
+                 ORDER BY n.nspname, p.prokind, p.proname",
+                &[],
+            )
+            .await
+        {
+            for r in proc_rows {
+                let ns: String = r.get(0);
+                let sig: String = r.get(1);
+                let prokind: String = r.get(2);
+                let oid: i64 = r.get(3);
+                let kind = match prokind.as_str() {
+                    "p" => SchemaNodeKind::Procedure,
+                    "a" => SchemaNodeKind::Aggregate,
+                    _ => SchemaNodeKind::Function,
+                };
+                schemas.entry(ns.clone()).or_default().push(SchemaNode {
+                    id: format!("{ns}.{prokind}.{oid}"),
+                    name: sig,
+                    schema: Some(ns),
+                    kind,
+                    row_count_estimate: None,
+                    children: Vec::new(),
+                });
+            }
+        }
+
+        // Sequences
+        if let Ok(seq_rows) = client
+            .query(
+                "SELECT n.nspname, c.relname
+                 FROM pg_catalog.pg_class c
+                 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                 WHERE c.relkind = 'S'
+                   AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                   AND n.nspname NOT LIKE 'pg_toast%'
+                 ORDER BY n.nspname, c.relname",
+                &[],
+            )
+            .await
+        {
+            for r in seq_rows {
+                let ns: String = r.get(0);
+                let name: String = r.get(1);
+                schemas.entry(ns.clone()).or_default().push(SchemaNode {
+                    id: format!("{ns}.sequence.{name}"),
+                    name,
+                    schema: Some(ns),
+                    kind: SchemaNodeKind::Sequence,
+                    row_count_estimate: None,
+                    children: Vec::new(),
+                });
+            }
+        }
+
+        // User-defined Types (ENUM, Domain, Range, Multirange, Composite)
+        if let Ok(type_rows) = client
+            .query(
+                "SELECT n.nspname, t.typname
+                 FROM pg_catalog.pg_type t
+                 JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+                 LEFT JOIN pg_catalog.pg_class c ON c.oid = t.typrelid
+                 WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+                   AND n.nspname NOT LIKE 'pg_toast%'
+                   AND (t.typtype IN ('e', 'd', 'r', 'm') OR (t.typtype = 'c' AND c.relkind = 'c'))
+                 ORDER BY n.nspname, t.typname",
+                &[],
+            )
+            .await
+        {
+            for r in type_rows {
+                let ns: String = r.get(0);
+                let name: String = r.get(1);
+                schemas.entry(ns.clone()).or_default().push(SchemaNode {
+                    id: format!("{ns}.type.{name}"),
+                    name,
+                    schema: Some(ns),
+                    kind: SchemaNodeKind::DataType,
+                    row_count_estimate: None,
+                    children: Vec::new(),
+                });
+            }
+        }
+
+        // Triggers (user-defined, non-internal)
+        if let Ok(trig_rows) = client
+            .query(
+                "SELECT n.nspname, t.tgname, c.relname
+                 FROM pg_catalog.pg_trigger t
+                 JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+                 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                 WHERE NOT t.tgisinternal
+                   AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                 ORDER BY n.nspname, t.tgname",
+                &[],
+            )
+            .await
+        {
+            for r in trig_rows {
+                let ns: String = r.get(0);
+                let tgname: String = r.get(1);
+                let relname: String = r.get(2);
+                schemas.entry(ns.clone()).or_default().push(SchemaNode {
+                    id: format!("{ns}.trigger.{relname}.{tgname}"),
+                    name: format!("{tgname} ({relname})"),
+                    schema: Some(ns),
+                    kind: SchemaNodeKind::Trigger,
+                    row_count_estimate: None,
+                    children: Vec::new(),
+                });
+            }
+        }
+
+        let mut tree: Vec<SchemaNode> = schemas
             .into_iter()
             .map(|(schema_name, children)| SchemaNode {
                 id: format!("schema.{schema_name}"),
@@ -452,6 +577,41 @@ impl DatabaseSession for PostgresSession {
                 children,
             })
             .collect();
+
+        // Database-level installed Extensions
+        if let Ok(ext_rows) = client
+            .query(
+                "SELECT extname, extversion FROM pg_catalog.pg_extension ORDER BY extname",
+                &[],
+            )
+            .await
+        {
+            if !ext_rows.is_empty() {
+                let ext_children = ext_rows
+                    .into_iter()
+                    .map(|r| {
+                        let name: String = r.get(0);
+                        let ver: String = r.get(1);
+                        SchemaNode {
+                            id: format!("ext.{name}"),
+                            name: format!("{name} ({ver})"),
+                            schema: None,
+                            kind: SchemaNodeKind::Extension,
+                            row_count_estimate: None,
+                            children: Vec::new(),
+                        }
+                    })
+                    .collect();
+                tree.push(SchemaNode {
+                    id: "folder.extensions".to_string(),
+                    name: "Extensions".to_string(),
+                    schema: None,
+                    kind: SchemaNodeKind::Folder,
+                    row_count_estimate: None,
+                    children: ext_children,
+                });
+            }
+        }
 
         Ok(tree)
     }

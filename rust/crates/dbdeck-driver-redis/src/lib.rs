@@ -327,7 +327,8 @@ impl DatabaseSession for RedisSession {
     }
 
     async fn list_schema_tree(&self) -> DbResult<Vec<SchemaNode>> {
-        let db_name = format!("db{}", self.current_db_index());
+        let active_db_idx = self.current_db_index();
+        let active_db_name = format!("db{active_db_idx}");
         let dbsize = self
             .run_raw(&["DBSIZE".to_string()])
             .await
@@ -336,6 +337,33 @@ impl DatabaseSession for RedisSession {
                 RedisValue::Int(n) => u64::try_from(n).ok(),
                 _ => None,
             });
+
+        // Discover all populated Redis databases from INFO keyspace (e.g. db0:keys=12,...)
+        let mut keyspace_dbs: BTreeMap<i64, u64> = BTreeMap::new();
+        if let Ok(info_val) = self
+            .run_raw(&["INFO".to_string(), "keyspace".to_string()])
+            .await
+        {
+            let info_text = redis_value_to_string(&info_val);
+            for line in info_text.lines() {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed.strip_prefix("db") {
+                    if let Some((idx_str, stats)) = rest.split_once(':') {
+                        if let Ok(idx) = idx_str.parse::<i64>() {
+                            let keys_count = stats
+                                .split(',')
+                                .find_map(|part| part.strip_prefix("keys="))
+                                .and_then(|v| v.parse::<u64>().ok())
+                                .unwrap_or(0);
+                            keyspace_dbs.insert(idx, keys_count);
+                        }
+                    }
+                }
+            }
+        }
+        keyspace_dbs
+            .entry(active_db_idx)
+            .or_insert_with(|| dbsize.unwrap_or(0));
 
         // Safe SCAN sample to discover key namespace prefixes (e.g. `user:*`, `session:*`)
         let sample_keys = self.scan_keys("*", 400).await.unwrap_or_default();
@@ -348,34 +376,108 @@ impl DatabaseSession for RedisSession {
             }
         }
 
-        let mut children = vec![SchemaNode {
-            id: format!("{db_name}.table.*"),
+        let mut active_children = vec![SchemaNode {
+            id: format!("{active_db_name}.table.*"),
             name: "*".to_string(),
-            schema: Some(db_name.clone()),
+            schema: Some(active_db_name.clone()),
             kind: SchemaNodeKind::Table,
             row_count_estimate: dbsize.or(Some(sample_keys.len() as u64)),
             children: Vec::new(),
         }];
 
         for (prefix, count) in prefix_counts.into_iter().take(50) {
-            children.push(SchemaNode {
-                id: format!("{db_name}.table.{prefix}"),
+            active_children.push(SchemaNode {
+                id: format!("{active_db_name}.table.{prefix}"),
                 name: prefix,
-                schema: Some(db_name.clone()),
+                schema: Some(active_db_name.clone()),
                 kind: SchemaNodeKind::Table,
                 row_count_estimate: Some(count),
                 children: Vec::new(),
             });
         }
 
-        Ok(vec![SchemaNode {
-            id: format!("db.{db_name}"),
-            name: db_name.clone(),
-            schema: Some(db_name),
-            kind: SchemaNodeKind::Database,
-            row_count_estimate: dbsize,
-            children,
-        }])
+        let mut roots = Vec::new();
+        for (idx, count) in keyspace_dbs {
+            let db_label = format!("db{idx}");
+            let children = if idx == active_db_idx {
+                active_children.clone()
+            } else {
+                vec![SchemaNode {
+                    id: format!("{db_label}.table.*"),
+                    name: "*".to_string(),
+                    schema: Some(db_label.clone()),
+                    kind: SchemaNodeKind::Table,
+                    row_count_estimate: Some(count),
+                    children: Vec::new(),
+                }]
+            };
+            roots.push(SchemaNode {
+                id: format!("db.{db_label}"),
+                name: db_label.clone(),
+                schema: Some(db_label),
+                kind: SchemaNodeKind::Database,
+                row_count_estimate: Some(count),
+                children,
+            });
+        }
+
+        // Loaded Redis Modules (e.g. ReJSON, search, bf, timeseries)
+        if let Ok(mod_val) = self
+            .run_raw(&["MODULE".to_string(), "LIST".to_string()])
+            .await
+        {
+            let modules = parse_redis_module_names(&mod_val);
+            if !modules.is_empty() {
+                roots.push(SchemaNode {
+                    id: "folder.modules".to_string(),
+                    name: "Modules".to_string(),
+                    schema: None,
+                    kind: SchemaNodeKind::Folder,
+                    row_count_estimate: None,
+                    children: modules
+                        .into_iter()
+                        .map(|m| SchemaNode {
+                            id: format!("module.{m}"),
+                            name: m,
+                            schema: None,
+                            kind: SchemaNodeKind::Module,
+                            row_count_estimate: None,
+                            children: Vec::new(),
+                        })
+                        .collect(),
+                });
+            }
+        }
+
+        // Redis 7+ Server-Side Lua Functions (`FUNCTION LIST`)
+        if let Ok(fn_val) = self
+            .run_raw(&["FUNCTION".to_string(), "LIST".to_string()])
+            .await
+        {
+            let funcs = parse_redis_function_names(&fn_val);
+            if !funcs.is_empty() {
+                roots.push(SchemaNode {
+                    id: "folder.functions".to_string(),
+                    name: "Functions".to_string(),
+                    schema: None,
+                    kind: SchemaNodeKind::Folder,
+                    row_count_estimate: None,
+                    children: funcs
+                        .into_iter()
+                        .map(|f| SchemaNode {
+                            id: format!("redis_fn.{f}"),
+                            name: f,
+                            schema: None,
+                            kind: SchemaNodeKind::Function,
+                            row_count_estimate: None,
+                            children: Vec::new(),
+                        })
+                        .collect(),
+                });
+            }
+        }
+
+        Ok(roots)
     }
 
     async fn describe_table(&self, schema: Option<&str>, table: &str) -> DbResult<TableDetails> {
@@ -436,12 +538,26 @@ impl DatabaseSession for RedisSession {
 
     async fn preview_table(
         &self,
-        _schema: Option<&str>,
+        schema: Option<&str>,
         table: &str,
         limit: usize,
         offset: usize,
     ) -> DbResult<QueryExecutionResult> {
         let start = Instant::now();
+        if let Some(s) = schema {
+            if let Some(idx) = s
+                .trim()
+                .strip_prefix("db")
+                .and_then(|rest| rest.parse::<i64>().ok())
+            {
+                if idx != self.current_db_index() {
+                    let _ = self
+                        .run_raw(&["SELECT".to_string(), idx.to_string()])
+                        .await;
+                    self.set_db_index(idx);
+                }
+            }
+        }
         let pattern = if table.trim().is_empty() || table.trim() == "*" {
             "*".to_string()
         } else if table.contains('*') {
@@ -836,6 +952,122 @@ fn url_encode(s: &str) -> String {
             let _ = write!(&mut out, "%{b:02X}");
         }
     }
+    out
+}
+
+fn parse_redis_module_names(val: &RedisValue) -> Vec<String> {
+    let mut out = Vec::new();
+    let RedisValue::Array(items) = val else {
+        return out;
+    };
+    for item in items {
+        let mut name: Option<String> = None;
+        let mut ver: Option<String> = None;
+        match item {
+            RedisValue::Array(fields) => {
+                for pair in fields.chunks_exact(2) {
+                    let k = redis_value_to_string(&pair[0]).to_lowercase();
+                    let v = redis_value_to_string(&pair[1]);
+                    if k == "name" {
+                        name = Some(v);
+                    } else if k == "ver" {
+                        ver = Some(v);
+                    }
+                }
+            }
+            RedisValue::Map(entries) => {
+                for (k_val, v_val) in entries {
+                    let k = redis_value_to_string(k_val).to_lowercase();
+                    let v = redis_value_to_string(v_val);
+                    if k == "name" {
+                        name = Some(v);
+                    } else if k == "ver" {
+                        ver = Some(v);
+                    }
+                }
+            }
+            _ => {}
+        }
+        if let Some(n) = name {
+            if let Some(v) = ver {
+                out.push(format!("{n} (v{v})"));
+            } else {
+                out.push(n);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+fn parse_redis_function_names(val: &RedisValue) -> Vec<String> {
+    let mut out = Vec::new();
+    let RedisValue::Array(libs) = val else {
+        return out;
+    };
+    for lib in libs {
+        let mut lib_name = String::new();
+        let mut fn_names = Vec::new();
+        let pairs: Vec<(String, &RedisValue)> = match lib {
+            RedisValue::Array(fields) => fields
+                .chunks_exact(2)
+                .map(|p| (redis_value_to_string(&p[0]).to_lowercase(), &p[1]))
+                .collect(),
+            RedisValue::Map(entries) => entries
+                .iter()
+                .map(|(k, v)| (redis_value_to_string(k).to_lowercase(), v))
+                .collect(),
+            _ => Vec::new(),
+        };
+        for (k, v) in pairs {
+            if k == "library_name" {
+                lib_name = redis_value_to_string(v);
+            } else if k == "functions" {
+                if let RedisValue::Array(fns) = v {
+                    for f in fns {
+                        let f_pairs: Vec<(String, String)> = match f {
+                            RedisValue::Array(ff) => ff
+                                .chunks_exact(2)
+                                .map(|p| {
+                                    (
+                                        redis_value_to_string(&p[0]).to_lowercase(),
+                                        redis_value_to_string(&p[1]),
+                                    )
+                                })
+                                .collect(),
+                            RedisValue::Map(mm) => mm
+                                .iter()
+                                .map(|(fk, fv)| {
+                                    (
+                                        redis_value_to_string(fk).to_lowercase(),
+                                        redis_value_to_string(fv),
+                                    )
+                                })
+                                .collect(),
+                            _ => Vec::new(),
+                        };
+                        for (fk, fv) in f_pairs {
+                            if fk == "name" && !fv.is_empty() {
+                                fn_names.push(fv);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if fn_names.is_empty() && !lib_name.is_empty() {
+            out.push(lib_name);
+        } else {
+            for f in fn_names {
+                if lib_name.is_empty() {
+                    out.push(f);
+                } else {
+                    out.push(format!("{lib_name}.{f}"));
+                }
+            }
+        }
+    }
+    out.sort();
     out
 }
 

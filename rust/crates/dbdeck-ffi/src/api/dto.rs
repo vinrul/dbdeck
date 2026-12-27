@@ -524,6 +524,7 @@ impl From<SchemaNode> for SchemaNodeDto {
         let kind = match n.kind {
             SchemaNodeKind::Database => "database",
             SchemaNodeKind::Schema => "schema",
+            SchemaNodeKind::Folder => "folder",
             SchemaNodeKind::Table => "table",
             SchemaNodeKind::View => "view",
             SchemaNodeKind::MaterializedView => "materialized_view",
@@ -531,6 +532,14 @@ impl From<SchemaNode> for SchemaNodeDto {
             SchemaNodeKind::Index => "index",
             SchemaNodeKind::Trigger => "trigger",
             SchemaNodeKind::Function => "function",
+            SchemaNodeKind::Procedure => "procedure",
+            SchemaNodeKind::Aggregate => "aggregate",
+            SchemaNodeKind::Sequence => "sequence",
+            SchemaNodeKind::DataType => "data_type",
+            SchemaNodeKind::Extension => "extension",
+            SchemaNodeKind::Event => "event",
+            SchemaNodeKind::Macro => "macro",
+            SchemaNodeKind::Module => "module",
             SchemaNodeKind::KeyNamespace => "key_namespace",
         }
         .to_string();

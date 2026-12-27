@@ -353,6 +353,7 @@ pub struct QueryExecutionResult {
 pub enum SchemaNodeKind {
     Database,
     Schema,
+    Folder,
     Table,
     View,
     MaterializedView,
@@ -360,6 +361,14 @@ pub enum SchemaNodeKind {
     Index,
     Trigger,
     Function,
+    Procedure,
+    Aggregate,
+    Sequence,
+    DataType,
+    Extension,
+    Event,
+    Macro,
+    Module,
     KeyNamespace,
 }
 

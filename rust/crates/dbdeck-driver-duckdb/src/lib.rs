@@ -309,7 +309,89 @@ impl DatabaseSession for DuckDbSession {
                 });
             }
 
-            Ok(by_schema
+            // DuckDB Sequences
+            if let Ok(mut s_stmt) = conn.prepare(
+                "SELECT schema_name, sequence_name FROM duckdb_sequences() \
+                 WHERE NOT internal ORDER BY schema_name, sequence_name",
+            ) {
+                if let Ok(s_rows) = s_stmt.query_map([], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                }) {
+                    for item in s_rows.flatten() {
+                        let (schema, seq_name) = item;
+                        by_schema.entry(schema.clone()).or_default().push(SchemaNode {
+                            id: format!("{schema}.sequence.{seq_name}"),
+                            name: seq_name,
+                            schema: Some(schema),
+                            kind: SchemaNodeKind::Sequence,
+                            row_count_estimate: None,
+                            children: Vec::new(),
+                        });
+                    }
+                }
+            }
+
+            // DuckDB User-defined Macros & Functions
+            if let Ok(mut f_stmt) = conn.prepare(
+                "SELECT DISTINCT schema_name, function_name, function_type \
+                 FROM duckdb_functions() \
+                 WHERE NOT internal \
+                   AND schema_name NOT IN ('pg_catalog', 'information_schema') \
+                 ORDER BY schema_name, function_name",
+            ) {
+                if let Ok(f_rows) = f_stmt.query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                }) {
+                    for item in f_rows.flatten() {
+                        let (schema, fn_name, fn_type) = item;
+                        let kind = if fn_type.to_lowercase().contains("macro") {
+                            SchemaNodeKind::Macro
+                        } else if fn_type.to_lowercase().contains("aggregate") {
+                            SchemaNodeKind::Aggregate
+                        } else {
+                            SchemaNodeKind::Function
+                        };
+                        by_schema.entry(schema.clone()).or_default().push(SchemaNode {
+                            id: format!("{schema}.{fn_type}.{fn_name}"),
+                            name: fn_name,
+                            schema: Some(schema),
+                            kind,
+                            row_count_estimate: None,
+                            children: Vec::new(),
+                        });
+                    }
+                }
+            }
+
+            // DuckDB User-defined Types (ENUM / STRUCT / UNION)
+            if let Ok(mut t_stmt) = conn.prepare(
+                "SELECT DISTINCT schema_name, type_name FROM duckdb_types() \
+                 WHERE NOT internal \
+                   AND schema_name NOT IN ('pg_catalog', 'information_schema') \
+                 ORDER BY schema_name, type_name",
+            ) {
+                if let Ok(t_rows) = t_stmt.query_map([], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                }) {
+                    for item in t_rows.flatten() {
+                        let (schema, type_name) = item;
+                        by_schema.entry(schema.clone()).or_default().push(SchemaNode {
+                            id: format!("{schema}.type.{type_name}"),
+                            name: type_name,
+                            schema: Some(schema),
+                            kind: SchemaNodeKind::DataType,
+                            row_count_estimate: None,
+                            children: Vec::new(),
+                        });
+                    }
+                }
+            }
+
+            let mut tree: Vec<SchemaNode> = by_schema
                 .into_iter()
                 .map(|(schema, children)| SchemaNode {
                     id: format!("schema.{schema}"),
@@ -319,7 +401,45 @@ impl DatabaseSession for DuckDbSession {
                     row_count_estimate: None,
                     children,
                 })
-                .collect())
+                .collect();
+
+            // DuckDB Installed / Loaded Extensions
+            if let Ok(mut e_stmt) = conn.prepare(
+                "SELECT extension_name, loaded FROM duckdb_extensions() \
+                 WHERE installed = true ORDER BY loaded DESC, extension_name",
+            ) {
+                if let Ok(e_rows) = e_stmt.query_map([], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1).unwrap_or(false)))
+                }) {
+                    let ext_nodes: Vec<SchemaNode> = e_rows
+                        .flatten()
+                        .map(|(ext_name, loaded)| SchemaNode {
+                            id: format!("ext.{ext_name}"),
+                            name: if loaded {
+                                format!("{ext_name} (loaded)")
+                            } else {
+                                ext_name
+                            },
+                            schema: None,
+                            kind: SchemaNodeKind::Extension,
+                            row_count_estimate: None,
+                            children: Vec::new(),
+                        })
+                        .collect();
+                    if !ext_nodes.is_empty() {
+                        tree.push(SchemaNode {
+                            id: "folder.extensions".to_string(),
+                            name: "Extensions".to_string(),
+                            schema: None,
+                            kind: SchemaNodeKind::Folder,
+                            row_count_estimate: None,
+                            children: ext_nodes,
+                        });
+                    }
+                }
+            }
+
+            Ok(tree)
         })
         .await
     }

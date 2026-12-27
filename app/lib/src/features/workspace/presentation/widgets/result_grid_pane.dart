@@ -179,7 +179,8 @@ class _ResultGridPaneState extends State<ResultGridPane> {
   String _structureSubTab = 'columns';
 
   bool get _canWriteData =>
-      widget.tab.isTableTab && widget.session.accessMode != DbAccessMode.read;
+      widget.tab.supportsRowEditing &&
+      widget.session.accessMode != DbAccessMode.read;
   bool get _isFullMode =>
       widget.tab.isTableTab && widget.session.accessMode == DbAccessMode.full;
   bool get _isFullSqlMode => _isFullMode && widget.session.engine.isSql;
@@ -690,7 +691,88 @@ class _ResultGridPaneState extends State<ResultGridPane> {
             padding: const EdgeInsets.symmetric(horizontal: 10),
           ),
         ),
-      if (_canWriteData &&
+      if (!tab.isTableTab && tab.result?.isTabular == true)
+        if (tab.queryEditTarget != null)
+          Tooltip(
+            message:
+                widget.session.accessMode == DbAccessMode.read
+                    ? 'Target "${tab.queryEditTarget!.displayLabel}" is editable — switch session to Read-Write or Full mode to edit cells'
+                    : 'Double-tap a cell or use Inspector to edit "${tab.queryEditTarget!.displayLabel}"',
+            child: Container(
+              key: const Key('query_editable_target_badge'),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+              decoration: BoxDecoration(
+                color:
+                    widget.session.accessMode == DbAccessMode.read
+                        ? c.warningSoft
+                        : c.successSoft,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: (widget.session.accessMode == DbAccessMode.read
+                          ? c.warning
+                          : c.success)
+                      .withValues(alpha: 0.4),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    widget.session.accessMode == DbAccessMode.read
+                        ? Icons.lock_outline_rounded
+                        : Icons.edit_outlined,
+                    size: 13.5,
+                    color:
+                        widget.session.accessMode == DbAccessMode.read
+                            ? c.warning
+                            : c.success,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    'Editable: ${tab.queryEditTarget!.displayLabel}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color:
+                          widget.session.accessMode == DbAccessMode.read
+                              ? c.warning
+                              : c.success,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else if (tab.queryEditReadOnlyReason != null)
+          Tooltip(
+            message: tab.queryEditReadOnlyReason!,
+            child: Container(
+              key: const Key('query_readonly_badge'),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+              decoration: BoxDecoration(
+                color: c.surfaceSubtle,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: c.border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.visibility_outlined, size: 13.5, color: c.textMuted),
+                  const SizedBox(width: 5),
+                  Text(
+                    'Read-only',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: c.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      if (tab.isTableTab &&
+          _canWriteData &&
           widget.session.engine.isSql &&
           !tab.isViewTab &&
           tab.tableDetails != null &&
@@ -816,138 +898,142 @@ class _ResultGridPaneState extends State<ResultGridPane> {
       if (_canWriteData &&
           !tab.isViewTab &&
           tab.resultView == WorkspaceResultView.data) ...[
-        Container(
-          height: 34,
-          decoration: BoxDecoration(
-            color: c.surfaceSubtle,
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: c.borderStrong),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              InkWell(
-                key: const Key('table_add_row_btn'),
-                borderRadius: const BorderRadius.horizontal(
-                  left: Radius.circular(8),
-                ),
-                onTap: () => widget.onAddRows(1),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
+        if (tab.isTableTab)
+          Container(
+            height: 34,
+            decoration: BoxDecoration(
+              color: c.surfaceSubtle,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: c.borderStrong),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkWell(
+                  key: const Key('table_add_row_btn'),
+                  borderRadius: const BorderRadius.horizontal(
+                    left: Radius.circular(8),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.add_rounded, size: 16, color: c.success),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Add Row',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: c.textPrimary,
+                  onTap: () => widget.onAddRows(1),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.add_rounded, size: 16, color: c.success),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Add Row',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: c.textPrimary,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              Container(width: 1, height: 22, color: c.border),
-              PopupMenuButton<String>(
-                tooltip: 'More add row options',
-                padding: EdgeInsets.zero,
-                onSelected: (val) async {
-                  if (val == 'multi') _promptInsertMultipleRows();
-                  if (val == 'duplicate') {
-                    widget.onDuplicateSelectedRow?.call();
-                  }
-                  if (val == 'paste') {
-                    final data = await Clipboard.getData(Clipboard.kTextPlain);
-                    if (data?.text != null && data!.text!.trim().isNotEmpty) {
-                      widget.onPasteRowsFromText?.call(data.text!);
+                Container(width: 1, height: 22, color: c.border),
+                PopupMenuButton<String>(
+                  tooltip: 'More add row options',
+                  padding: EdgeInsets.zero,
+                  onSelected: (val) async {
+                    if (val == 'multi') _promptInsertMultipleRows();
+                    if (val == 'duplicate') {
+                      widget.onDuplicateSelectedRow?.call();
                     }
-                  }
-                  if (val == 'above') {
-                    widget.onSetAddRowPlacement(AddRowPlacement.aboveSelected);
-                  }
-                  if (val == 'below') {
-                    widget.onSetAddRowPlacement(AddRowPlacement.belowSelected);
-                  }
-                  if (val == 'end') {
-                    widget.onSetAddRowPlacement(AddRowPlacement.atEnd);
-                  }
-                },
-                itemBuilder:
-                    (_) => [
-                      const PopupMenuItem(
-                        value: 'multi',
-                        child: Text('Insert Multiple Rows...'),
-                      ),
-                      PopupMenuItem(
-                        value: 'duplicate',
-                        enabled: tab.selectedRowIndex != null,
-                        child: const Text('Duplicate Selected Row'),
-                      ),
-                      const PopupMenuItem(
-                        value: 'paste',
-                        child: Text('Paste as new rows'),
-                      ),
-                      const PopupMenuDivider(),
-                      CheckedPopupMenuItem(
-                        value: 'above',
-                        checked:
-                            tab.addRowPlacement ==
-                            AddRowPlacement.aboveSelected,
-                        child: const Text('Above selected row'),
-                      ),
-                      CheckedPopupMenuItem(
-                        value: 'below',
-                        checked:
-                            tab.addRowPlacement ==
-                            AddRowPlacement.belowSelected,
-                        child: const Text('Below selected row'),
-                      ),
-                      CheckedPopupMenuItem(
-                        value: 'end',
-                        checked: tab.addRowPlacement == AddRowPlacement.atEnd,
-                        child: const Text('At the end of data'),
-                      ),
-                    ],
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 5),
-                  child: Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 18,
-                    color: c.textSecondary,
+                    if (val == 'paste') {
+                      final data = await Clipboard.getData(Clipboard.kTextPlain);
+                      if (data?.text != null && data!.text!.trim().isNotEmpty) {
+                        widget.onPasteRowsFromText?.call(data.text!);
+                      }
+                    }
+                    if (val == 'above') {
+                      widget.onSetAddRowPlacement(AddRowPlacement.aboveSelected);
+                    }
+                    if (val == 'below') {
+                      widget.onSetAddRowPlacement(AddRowPlacement.belowSelected);
+                    }
+                    if (val == 'end') {
+                      widget.onSetAddRowPlacement(AddRowPlacement.atEnd);
+                    }
+                  },
+                  itemBuilder:
+                      (_) => [
+                        const PopupMenuItem(
+                          value: 'multi',
+                          child: Text('Insert Multiple Rows...'),
+                        ),
+                        PopupMenuItem(
+                          value: 'duplicate',
+                          enabled: tab.selectedRowIndex != null,
+                          child: const Text('Duplicate Selected Row'),
+                        ),
+                        const PopupMenuItem(
+                          value: 'paste',
+                          child: Text('Paste as new rows'),
+                        ),
+                        const PopupMenuDivider(),
+                        CheckedPopupMenuItem(
+                          value: 'above',
+                          checked:
+                              tab.addRowPlacement ==
+                              AddRowPlacement.aboveSelected,
+                          child: const Text('Above selected row'),
+                        ),
+                        CheckedPopupMenuItem(
+                          value: 'below',
+                          checked:
+                              tab.addRowPlacement ==
+                              AddRowPlacement.belowSelected,
+                          child: const Text('Below selected row'),
+                        ),
+                        CheckedPopupMenuItem(
+                          value: 'end',
+                          checked: tab.addRowPlacement == AddRowPlacement.atEnd,
+                          child: const Text('At the end of data'),
+                        ),
+                      ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    child: Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 18,
+                      color: c.textSecondary,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
-        OutlinedButton.icon(
-          key: const Key('table_delete_row_btn'),
-          onPressed: hasSelectedRow ? widget.onDeleteSelectedRow : null,
-          icon: Icon(
-            Icons.delete_outline_rounded,
-            size: 16,
-            color: hasSelectedRow ? c.danger : c.textMuted,
-          ),
-          label: Text(
-            'Delete Row',
-            style: TextStyle(color: hasSelectedRow ? c.danger : c.textMuted),
-          ),
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(40, 34),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            side: BorderSide(
-              color:
-                  hasSelectedRow ? c.danger.withValues(alpha: 0.45) : c.border,
+              ],
             ),
           ),
-        ),
+        if (tab.supportsDeleteRow)
+          OutlinedButton.icon(
+            key: const Key('table_delete_row_btn'),
+            onPressed: hasSelectedRow ? widget.onDeleteSelectedRow : null,
+            icon: Icon(
+              Icons.delete_outline_rounded,
+              size: 16,
+              color: hasSelectedRow ? c.danger : c.textMuted,
+            ),
+            label: Text(
+              'Delete Row',
+              style: TextStyle(color: hasSelectedRow ? c.danger : c.textMuted),
+            ),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(40, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              side: BorderSide(
+                color:
+                    hasSelectedRow
+                        ? c.danger.withValues(alpha: 0.45)
+                        : c.border,
+              ),
+            ),
+          ),
         if (widget.onUndoStaged != null)
           IconButton(
             key: const Key('table_undo_btn'),
@@ -1098,6 +1184,7 @@ class _ResultGridPaneState extends State<ResultGridPane> {
             ),
           if (_canWriteData &&
               !tab.isViewTab &&
+              tab.supportsDeleteRow &&
               widget.onBulkDeleteCheckedRows != null)
             OutlinedButton.icon(
               key: const Key('bulk_delete_btn'),
@@ -1805,21 +1892,25 @@ class _ResultGridPaneState extends State<ResultGridPane> {
               isRowDeleted: isDeleted,
               isNewRow: false,
               onSingleTap: () {
+                final colName = result.columns[colIdx].name;
                 widget.onSelectRow(rowIdx);
                 widget.onSelectCell(
                   InspectorCellSelection(
-                    columnName: result.columns[colIdx].name,
+                    columnName: colName,
                     columnType: result.columns[colIdx].dataType,
                     rowIndex: rowIdx,
                     cell: effectiveRow[colIdx],
                     fullRow: effectiveRow,
                     columns: result.columns,
-                    canEdit: _canWriteData && !isDeleted,
+                    canEdit:
+                        _canWriteData &&
+                        !isDeleted &&
+                        tab.canEditColumn(colName),
                   ),
                 );
               },
               onDoubleTap:
-                  isDeleted
+                  (isDeleted || !tab.canEditColumn(result.columns[colIdx].name))
                       ? null
                       : () => _startInlineEdit(
                         'row:$rowIdx:${result.columns[colIdx].name}',

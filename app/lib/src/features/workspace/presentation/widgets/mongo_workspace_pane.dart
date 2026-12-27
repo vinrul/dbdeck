@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/theme/dbdeck_theme.dart';
 import '../../models/workspace_models.dart';
+import '../../services/query_syntax_highlighter.dart';
 
 enum MongoCollectionViewMode { documents, json, table, indexes, stats }
 
@@ -42,9 +43,16 @@ class MongoWorkspacePane extends StatefulWidget {
 }
 
 class _MongoWorkspacePaneState extends State<MongoWorkspacePane> {
-  final TextEditingController _filterCtrl = TextEditingController(text: '{}');
-  final TextEditingController _projectionCtrl = TextEditingController();
-  final TextEditingController _sortCtrl = TextEditingController();
+  final QuerySyntaxTextController _filterCtrl = QuerySyntaxTextController(
+    text: '{}',
+    mode: QuerySyntaxMode.mongoJson,
+  );
+  final QuerySyntaxTextController _projectionCtrl = QuerySyntaxTextController(
+    mode: QuerySyntaxMode.mongoJson,
+  );
+  final QuerySyntaxTextController _sortCtrl = QuerySyntaxTextController(
+    mode: QuerySyntaxMode.mongoJson,
+  );
 
   MongoCollectionViewMode _viewMode = MongoCollectionViewMode.documents;
   bool _busy = false;
@@ -803,13 +811,18 @@ class _MongoWorkspacePaneState extends State<MongoWorkspacePane> {
               ),
               Padding(
                 padding: const EdgeInsets.all(12),
-                child: SelectableText(
-                  pretty,
-                  style: TextStyle(
-                    fontFamily: DbDeckTheme.monoFontFamily,
-                    fontSize: 12.5,
-                    height: 1.48,
-                    color: c.textPrimary,
+                child: SelectableText.rich(
+                  buildHighlightedTextSpan(
+                    text: pretty,
+                    mode: QuerySyntaxMode.mongoJson,
+                    metadata: const QuerySyntaxMetadata(),
+                    palette: QuerySyntaxPalette.of(context),
+                    baseStyle: TextStyle(
+                      fontFamily: DbDeckTheme.monoFontFamily,
+                      fontSize: 12.5,
+                      height: 1.48,
+                      color: c.textPrimary,
+                    ),
                   ),
                 ),
               ),
@@ -861,12 +874,13 @@ class _MongoWorkspacePaneState extends State<MongoWorkspacePane> {
                         style: TextStyle(color: c.textMuted),
                       ),
                     )
-                    : Container(
-                      decoration: BoxDecoration(
-                        color: c.surface,
+                    : Material(
+                      color: c.surface,
+                      shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: c.border),
+                        side: BorderSide(color: c.border),
                       ),
+                      clipBehavior: Clip.antiAlias,
                       child: ListView.separated(
                         itemCount: indexes.length,
                         separatorBuilder:
@@ -1594,13 +1608,16 @@ class _MongoDocumentEditorDialog extends StatefulWidget {
 
 class _MongoDocumentEditorDialogState
     extends State<_MongoDocumentEditorDialog> {
-  late final TextEditingController _ctrl;
+  late final QuerySyntaxTextController _ctrl;
   String? _validationError;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = TextEditingController(text: widget.initialJson);
+    _ctrl = QuerySyntaxTextController(
+      text: widget.initialJson,
+      mode: QuerySyntaxMode.mongoJson,
+    );
     _validate();
   }
 

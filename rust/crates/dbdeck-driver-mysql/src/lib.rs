@@ -280,7 +280,10 @@ impl DatabaseSession for MysqlSession {
             }
         }
         for (schema_name, table_name, table_type, row_est) in rows {
-            let kind = if table_type.contains("VIEW") {
+            let upper_type = table_type.to_uppercase();
+            let kind = if upper_type.contains("SEQUENCE") {
+                SchemaNodeKind::Sequence
+            } else if upper_type.contains("VIEW") {
                 SchemaNodeKind::View
             } else {
                 SchemaNodeKind::Table
@@ -296,6 +299,86 @@ impl DatabaseSession for MysqlSession {
                     row_count_estimate: row_est,
                     children: Vec::new(),
                 });
+        }
+
+        // Functions & Procedures
+        if let Ok(routine_rows) = conn
+            .query::<(String, String, String), _>(
+                "SELECT ROUTINE_SCHEMA, ROUTINE_NAME, ROUTINE_TYPE
+                 FROM information_schema.ROUTINES
+                 WHERE ROUTINE_SCHEMA NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys')
+                 ORDER BY ROUTINE_SCHEMA, ROUTINE_TYPE, ROUTINE_NAME",
+            )
+            .await
+        {
+            for (schema_name, routine_name, routine_type) in routine_rows {
+                let kind = if routine_type.eq_ignore_ascii_case("PROCEDURE") {
+                    SchemaNodeKind::Procedure
+                } else {
+                    SchemaNodeKind::Function
+                };
+                grouped
+                    .entry(schema_name.clone())
+                    .or_default()
+                    .push(SchemaNode {
+                        id: format!("{schema_name}.{routine_type}.{routine_name}"),
+                        name: routine_name,
+                        schema: Some(schema_name),
+                        kind,
+                        row_count_estimate: None,
+                        children: Vec::new(),
+                    });
+            }
+        }
+
+        // Triggers
+        if let Ok(trig_rows) = conn
+            .query::<(String, String, String), _>(
+                "SELECT TRIGGER_SCHEMA, TRIGGER_NAME, EVENT_OBJECT_TABLE
+                 FROM information_schema.TRIGGERS
+                 WHERE TRIGGER_SCHEMA NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys')
+                 ORDER BY TRIGGER_SCHEMA, TRIGGER_NAME",
+            )
+            .await
+        {
+            for (schema_name, trig_name, table_name) in trig_rows {
+                grouped
+                    .entry(schema_name.clone())
+                    .or_default()
+                    .push(SchemaNode {
+                        id: format!("{schema_name}.trigger.{trig_name}"),
+                        name: format!("{trig_name} ({table_name})"),
+                        schema: Some(schema_name),
+                        kind: SchemaNodeKind::Trigger,
+                        row_count_estimate: None,
+                        children: Vec::new(),
+                    });
+            }
+        }
+
+        // Scheduled Events
+        if let Ok(event_rows) = conn
+            .query::<(String, String), _>(
+                "SELECT EVENT_SCHEMA, EVENT_NAME
+                 FROM information_schema.EVENTS
+                 WHERE EVENT_SCHEMA NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys')
+                 ORDER BY EVENT_SCHEMA, EVENT_NAME",
+            )
+            .await
+        {
+            for (schema_name, event_name) in event_rows {
+                grouped
+                    .entry(schema_name.clone())
+                    .or_default()
+                    .push(SchemaNode {
+                        id: format!("{schema_name}.event.{event_name}"),
+                        name: event_name,
+                        schema: Some(schema_name),
+                        kind: SchemaNodeKind::Event,
+                        row_count_estimate: None,
+                        children: Vec::new(),
+                    });
+            }
         }
 
         Ok(grouped

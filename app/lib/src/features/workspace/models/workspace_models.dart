@@ -822,6 +822,97 @@ class AlterColumnModel {
 
 enum AddRowPlacement { belowSelected, aboveSelected, atEnd }
 
+enum QueryEditTargetKind {
+  sqlTable,
+  mongoCollection,
+  redisStringKey,
+  redisHashKey,
+  redisHashField,
+  redisListKey,
+  redisMultiKeys,
+  redisKeyTable,
+}
+
+class QueryEditTarget {
+  const QueryEditTarget({
+    required this.kind,
+    required this.targetName,
+    this.schema,
+    this.redisHashField,
+    this.redisListStartOffset = 0,
+    this.redisKeys = const [],
+    this.editableColumns,
+    this.readOnlyColumns = const {},
+    this.primaryKeyColumns = const [],
+  });
+
+  final QueryEditTargetKind kind;
+  final String targetName;
+  final String? schema;
+  final String? redisHashField;
+  final int redisListStartOffset;
+  final List<String> redisKeys;
+
+  /// When non-null, only columns whose lowercase name is in this set can be
+  /// edited (filters out computed aliases like `UPPER(name) AS upper_name`).
+  final Set<String>? editableColumns;
+
+  /// Columns explicitly disallowed from editing (e.g. `_id` in Mongo, `field` in HGETALL).
+  final Set<String> readOnlyColumns;
+  final List<String> primaryKeyColumns;
+
+  String get displayLabel => switch (kind) {
+    QueryEditTargetKind.sqlTable =>
+      schema != null && schema!.isNotEmpty ? '$schema.$targetName' : targetName,
+    QueryEditTargetKind.mongoCollection =>
+      schema != null && schema!.isNotEmpty ? '$schema.$targetName' : targetName,
+    QueryEditTargetKind.redisStringKey => targetName,
+    QueryEditTargetKind.redisHashKey => '$targetName (hash)',
+    QueryEditTargetKind.redisHashField => '$targetName[$redisHashField]',
+    QueryEditTargetKind.redisListKey => '$targetName (list)',
+    QueryEditTargetKind.redisMultiKeys => '${redisKeys.length} Redis keys',
+    QueryEditTargetKind.redisKeyTable => 'Redis keys',
+  };
+
+  bool get supportsDeleteRow => switch (kind) {
+    QueryEditTargetKind.sqlTable => true,
+    QueryEditTargetKind.mongoCollection => true,
+    QueryEditTargetKind.redisHashKey => true,
+    QueryEditTargetKind.redisStringKey => true,
+    QueryEditTargetKind.redisKeyTable => true,
+    _ => false,
+  };
+
+  bool canEditColumn(String columnName) {
+    final lower = columnName.toLowerCase();
+    if (readOnlyColumns.contains(lower)) return false;
+    if (editableColumns != null && !editableColumns!.contains(lower)) {
+      return false;
+    }
+    return true;
+  }
+
+  QueryEditTarget copyWith({
+    String? schema,
+    String? targetName,
+    Set<String>? editableColumns,
+    Set<String>? readOnlyColumns,
+    List<String>? primaryKeyColumns,
+  }) {
+    return QueryEditTarget(
+      kind: kind,
+      targetName: targetName ?? this.targetName,
+      schema: schema ?? this.schema,
+      redisHashField: redisHashField,
+      redisListStartOffset: redisListStartOffset,
+      redisKeys: redisKeys,
+      editableColumns: editableColumns ?? this.editableColumns,
+      readOnlyColumns: readOnlyColumns ?? this.readOnlyColumns,
+      primaryKeyColumns: primaryKeyColumns ?? this.primaryKeyColumns,
+    );
+  }
+}
+
 class QueryTabModel {
   QueryTabModel({
     required this.id,
@@ -832,6 +923,8 @@ class QueryTabModel {
     this.selectedObjectKind = 'table',
     this.result,
     this.tableDetails,
+    this.queryEditTarget,
+    this.queryEditReadOnlyReason,
     this.error,
     this.isRunning = false,
     this.resultView = WorkspaceResultView.data,
@@ -862,6 +955,8 @@ class QueryTabModel {
   String selectedObjectKind;
   QueryResultModel? result;
   TableDetailsModel? tableDetails;
+  QueryEditTarget? queryEditTarget;
+  String? queryEditReadOnlyReason;
   String? error;
   bool isRunning;
   WorkspaceResultView resultView;
@@ -970,6 +1065,33 @@ class QueryTabModel {
           selectedObjectKind == 'materialized_view');
   bool get isMaterializedViewTab =>
       isTableTab && selectedObjectKind == 'materialized_view';
+
+  /// True when a custom SQL / MongoDB / Redis query result resolved to a safe
+  /// editable target (e.g. single-table `SELECT`, `db.col.find`, `GET`/`HGETALL`).
+  bool get isEditableQueryResult => !isTableTab && queryEditTarget != null;
+
+  /// True when cells in the active result grid can be staged for inline editing.
+  bool get supportsRowEditing =>
+      (isTableTab && !isViewTab) || queryEditTarget != null;
+
+  bool get supportsDeleteRow =>
+      (isTableTab && !isViewTab) ||
+      (queryEditTarget?.supportsDeleteRow ?? false);
+
+  String? get effectiveEditSchema =>
+      isTableTab ? selectedSchema : queryEditTarget?.schema;
+
+  String? get effectiveEditTable =>
+      isTableTab ? selectedTable : queryEditTarget?.targetName;
+
+  bool canEditColumn(String columnName) {
+    if (isTableTab) {
+      return !isViewTab;
+    }
+    final target = queryEditTarget;
+    if (target == null) return false;
+    return target.canEditColumn(columnName);
+  }
 
   int get totalPages {
     final total = totalRows;

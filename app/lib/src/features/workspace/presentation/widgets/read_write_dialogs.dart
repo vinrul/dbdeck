@@ -4,16 +4,67 @@ import '../../../../core/theme/dbdeck_theme.dart';
 import '../../models/workspace_models.dart';
 import 'ddl_sql_preview.dart';
 
-/// Builds a readable SQL preview for all staged INSERT / UPDATE / DELETE changes.
+/// Builds a readable SQL / NoSQL preview for all staged INSERT / UPDATE / DELETE changes.
 String buildStagedChangesSqlPreview({
   required DbEngineKind engine,
   required QueryTabModel tab,
 }) {
   final result = tab.result;
-  if (!tab.hasPendingChanges || !tab.isTableTab) {
+  if (!tab.hasPendingChanges || !tab.supportsRowEditing) {
     return '-- No pending staged changes.';
   }
-  final target = quoteSqlTable(tab.selectedSchema, tab.selectedTable!, engine);
+
+  final customTarget = tab.isTableTab ? null : tab.queryEditTarget;
+  if (customTarget != null &&
+      customTarget.kind != QueryEditTargetKind.sqlTable) {
+    final lines = <String>[];
+    if (customTarget.kind == QueryEditTargetKind.mongoCollection) {
+      if (customTarget.schema != null && customTarget.schema!.isNotEmpty) {
+        lines.add('use ${customTarget.schema}');
+      }
+      final idIdx = result?.columns.indexWhere((c) => c.name == '_id') ?? -1;
+      for (final entry in tab.editedCells.entries) {
+        if (tab.deletedRows.contains(entry.key) || entry.value.isEmpty) {
+          continue;
+        }
+        final idVal =
+            (result != null && idIdx >= 0 && entry.key < result.rows.length)
+                ? result.rows[entry.key][idIdx].displayText
+                : '?';
+        final setParts = entry.value.entries
+            .map((e) => '"${e.key}": ${e.value == null ? "null" : '"${e.value}"'}')
+            .join(', ');
+        lines.add(
+          'db.${customTarget.targetName}.updateOne({"_id": "$idVal"}, {"\$set": {$setParts}});',
+        );
+      }
+      for (final rowIdx in tab.deletedRows) {
+        final idVal =
+            (result != null && idIdx >= 0 && rowIdx < result.rows.length)
+                ? result.rows[rowIdx][idIdx].displayText
+                : '?';
+        lines.add('db.${customTarget.targetName}.deleteOne({"_id": "$idVal"});');
+      }
+    } else {
+      for (final entry in tab.editedCells.entries) {
+        if (tab.deletedRows.contains(entry.key) || entry.value.isEmpty) {
+          continue;
+        }
+        final newVal = entry.value['value'] ?? entry.value.values.first ?? '';
+        lines.add('SET/HSET ${customTarget.displayLabel} -> "$newVal"');
+      }
+      for (final rowIdx in tab.deletedRows) {
+        lines.add('DEL/HDEL ${customTarget.displayLabel} (row #${rowIdx + 1})');
+      }
+    }
+    return lines.isEmpty ? '-- No executable changes.' : lines.join('\n');
+  }
+
+  final target = quoteSqlTable(
+    tab.effectiveEditSchema,
+    tab.effectiveEditTable ?? 'table',
+    engine,
+  );
   final pkCols =
       tab.tableDetails?.columns
           .where((c) => c.isPrimaryKey)

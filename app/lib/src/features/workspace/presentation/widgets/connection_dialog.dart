@@ -1076,14 +1076,16 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
         pathText != ':memory:' &&
         File(pathText).existsSync();
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: c.surfaceSubtle,
+    return Material(
+      color: c.surfaceSubtle,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: c.border),
+        side: BorderSide(color: c.border),
       ),
-      child: Column(
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
@@ -1469,6 +1471,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
           ],
         ],
       ),
+      ),
     );
   }
 
@@ -1715,14 +1718,16 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                       ),
                       const SizedBox(height: 14),
                       // SSH Tunnel Section
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: c.surfaceSubtle,
+                      Material(
+                        color: c.surfaceSubtle,
+                        shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: c.border),
+                          side: BorderSide(color: c.border),
                         ),
-                        child: Column(
+                        clipBehavior: Clip.antiAlias,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             SwitchListTile.adaptive(
@@ -1996,6 +2001,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                               ),
                             ],
                           ],
+                        ),
                         ),
                       ),
                     ],

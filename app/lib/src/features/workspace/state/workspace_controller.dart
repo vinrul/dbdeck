@@ -7,6 +7,8 @@ import '../../../core/services/connection_store.dart';
 import '../../../core/services/dbdeck_backend.dart';
 import '../models/workspace_models.dart';
 import '../presentation/widgets/ddl_sql_preview.dart';
+import '../presentation/widgets/redis_workspace_pane.dart';
+import '../services/query_edit_target.dart';
 
 /// Central state controller for the DBDeck tablet workspace.
 class WorkspaceController extends ChangeNotifier {
@@ -113,6 +115,7 @@ class WorkspaceController extends ChangeNotifier {
   List<String> get availableSchemas {
     final set = <String>{};
     for (final node in _schemaTree) {
+      if (node.kind != 'schema' && node.kind != 'database') continue;
       final s = node.schema ?? node.name;
       if (s.trim().isNotEmpty) set.add(s);
     }
@@ -667,6 +670,9 @@ class WorkspaceController extends ChangeNotifier {
       // Custom SQL tab with empty editor: Refresh resets the grid cleanly
       tab.result = null;
       tab.executedSql = null;
+      tab.queryEditTarget = null;
+      tab.queryEditReadOnlyReason = null;
+      tab.tableDetails = null;
       tab.error = null;
       tab.totalRows = null;
       tab.selectedRowIndex = null;
@@ -918,7 +924,8 @@ class WorkspaceController extends ChangeNotifier {
   }) {
     final session = _activeSession;
     final tab = activeTab;
-    if (session == null || tab == null || !tab.isTableTab) return;
+    if (session == null || tab == null || !tab.supportsRowEditing) return;
+    if (!tab.canEditColumn(columnName)) return;
     if (session.accessMode == DbAccessMode.read) {
       _globalError = 'Editing data requires Read-Write or Full access mode.';
       notifyListeners();
@@ -963,7 +970,7 @@ class WorkspaceController extends ChangeNotifier {
   void toggleDeleteSelectedRow() {
     final session = _activeSession;
     final tab = activeTab;
-    if (session == null || tab == null || !tab.isTableTab) return;
+    if (session == null || tab == null || !tab.supportsDeleteRow) return;
     if (session.accessMode == DbAccessMode.read) {
       _globalError = 'Deleting rows requires Read-Write or Full access mode.';
       notifyListeners();
@@ -1247,6 +1254,8 @@ class WorkspaceController extends ChangeNotifier {
     if (session == null ||
         tab == null ||
         result == null ||
+        !tab.supportsRowEditing ||
+        !tab.canEditColumn(columnName) ||
         tab.checkedRowIndices.isEmpty) {
       return;
     }
@@ -1311,8 +1320,8 @@ class WorkspaceController extends ChangeNotifier {
 
     if (format == 'sql_insert') {
       final target = quoteSqlTable(
-        tab.selectedSchema,
-        tab.selectedTable ?? 'table',
+        tab.effectiveEditSchema,
+        tab.effectiveEditTable ?? 'table',
         session.engine,
       );
       final colNames = cols
@@ -1359,6 +1368,7 @@ class WorkspaceController extends ChangeNotifier {
     if (session == null ||
         tab == null ||
         result == null ||
+        !tab.supportsRowEditing ||
         find.isEmpty ||
         session.accessMode == DbAccessMode.read) {
       return 0;
@@ -1372,6 +1382,7 @@ class WorkspaceController extends ChangeNotifier {
       for (var cIdx = 0; cIdx < result.columns.length; cIdx++) {
         final colName = result.columns[cIdx].name;
         if (columnFilter != null && columnFilter != colName) continue;
+        if (!tab.canEditColumn(colName)) continue;
         final existingEdits = tab.editedCells[rIdx];
         final currentVal =
             (existingEdits != null && existingEdits.containsKey(colName))
@@ -1521,6 +1532,33 @@ class WorkspaceController extends ChangeNotifier {
       sql: query,
       maxRows: 100,
     );
+  }
+
+  /// Executes one or more DDL / object-management statements (CREATE/DROP
+  /// function, procedure, type, sequence, extension, event, macro, view, etc.),
+  /// records the DDL audit trail, and refreshes the sidebar schema tree.
+  Future<void> executeDdlStatements(
+    List<String> statements,
+    String summary,
+  ) async {
+    final session = _activeSession;
+    if (session == null) throw StateError('No active session');
+    if (session.accessMode != DbAccessMode.full) {
+      throw StateError('Object DDL actions require Full access mode.');
+    }
+    for (final stmt in statements) {
+      final trimmed = stmt.trim();
+      if (trimmed.isEmpty) continue;
+      await backend.executeQuery(
+        sessionId: session.sessionId,
+        sql: trimmed,
+        maxRows: 100,
+      );
+    }
+    _recordDdl(summary, statements.join('\n'));
+    _statusMessage = summary;
+    await refreshSchema();
+    notifyListeners();
   }
 
   /// Switches the active Redis logical database (`SELECT <dbIndex>`), reloads
@@ -1697,9 +1735,11 @@ class WorkspaceController extends ChangeNotifier {
       return false;
     }
 
-    if (!tab.isTableTab) return false;
+    if (!tab.supportsRowEditing) return false;
     final result = tab.result;
     if (result == null) return false;
+
+    final customTarget = tab.isTableTab ? null : tab.queryEditTarget;
 
     tab.isRunning = true;
     tab.error = null;
@@ -1707,6 +1747,23 @@ class WorkspaceController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      // Custom MongoDB or Redis query result commits via native commands
+      if (customTarget != null &&
+          customTarget.kind != QueryEditTargetKind.sqlTable) {
+        final ok = await _commitCustomNoSqlQueryChanges(
+          session: session,
+          tab: tab,
+          result: result,
+          target: customTarget,
+        );
+        return ok;
+      }
+
+      final targetSchema =
+          tab.isTableTab ? tab.selectedSchema : customTarget!.schema;
+      final targetTable =
+          tab.isTableTab ? tab.selectedTable! : customTarget!.targetName;
+
       final pkNames =
           tab.tableDetails?.columns
               .where((c) => c.isPrimaryKey)
@@ -1733,10 +1790,14 @@ class WorkspaceController extends ChangeNotifier {
         }
         if (entries.isEmpty) {
           for (var i = 0; i < result.columns.length && i < origRow.length; i++) {
+            final colName = result.columns[i].name;
+            if (customTarget != null && !customTarget.canEditColumn(colName)) {
+              continue;
+            }
             final cell = origRow[i];
             entries.add(
               ColumnValueEntry(
-                column: result.columns[i].name,
+                column: colName,
                 value: cell.isNull ? null : cell.displayText,
               ),
             );
@@ -1782,8 +1843,8 @@ class WorkspaceController extends ChangeNotifier {
 
       final report = await backend.applyStagedChanges(
         sessionId: session.sessionId,
-        schema: tab.selectedSchema,
-        table: tab.selectedTable!,
+        schema: targetSchema,
+        table: targetTable,
         inserts: inserts,
         updates: updates,
         deletes: deletes,
@@ -1794,7 +1855,11 @@ class WorkspaceController extends ChangeNotifier {
       _statusMessage =
           'Committed (+${report.inserted} inserted, ${report.updated} updated, ${report.deleted} deleted) in ${report.elapsedMs}ms';
 
-      await _loadTableTab(tab, includeDetails: true);
+      if (tab.isTableTab) {
+        await _loadTableTab(tab, includeDetails: true);
+      } else {
+        await runActiveQuery(overrideSql: tab.executedSql ?? tab.sql);
+      }
       await refreshSchema();
       return true;
     } catch (e) {
@@ -1803,6 +1868,210 @@ class WorkspaceController extends ChangeNotifier {
       notifyListeners();
       return false;
     }
+  }
+
+  dynamic _parseMongoValueForColumn(String? raw, String dataType) {
+    if (raw == null) return null;
+    final dt = dataType.toUpperCase();
+    if (dt == 'BOOL') {
+      final low = raw.trim().toLowerCase();
+      if (low == 'true') return true;
+      if (low == 'false') return false;
+    }
+    if (dt == 'INT32' || dt == 'INT64' || dt == 'INTEGER') {
+      final parsed = int.tryParse(raw.trim());
+      if (parsed != null) return parsed;
+    }
+    if (dt == 'DOUBLE' || dt == 'FLOAT') {
+      final parsed = double.tryParse(raw.trim());
+      if (parsed != null) return parsed;
+    }
+    final trimmed = raw.trim();
+    if (dt == 'OBJECT' ||
+        dt == 'ARRAY' ||
+        (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+        (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+      try {
+        return jsonDecode(trimmed);
+      } catch (_) {}
+    }
+    return raw;
+  }
+
+  Future<bool> _commitCustomNoSqlQueryChanges({
+    required ActiveSessionModel session,
+    required QueryTabModel tab,
+    required QueryResultModel result,
+    required QueryEditTarget target,
+  }) async {
+    final sw = Stopwatch()..start();
+    final cmds = <String>[];
+    var updatedCount = 0;
+    var deletedCount = 0;
+
+    if (target.kind == QueryEditTargetKind.mongoCollection) {
+      if (target.schema != null && target.schema!.isNotEmpty) {
+        cmds.add('use ${target.schema}');
+      }
+      final idColIdx = result.columns.indexWhere((c) => c.name == '_id');
+      if (idColIdx < 0) {
+        throw StateError("Cannot commit MongoDB edit without '_id' column.");
+      }
+
+      dynamic idValueForRow(int rowIdx) {
+        final cell = result.rows[rowIdx][idColIdx];
+        return _parseMongoValueForColumn(
+          cell.isNull ? null : cell.displayText,
+          result.columns[idColIdx].dataType,
+        );
+      }
+
+      final sortedEdits = tab.editedCells.entries.toList()
+        ..sort((a, b) => a.key.compareTo(b.key));
+      for (final entry in sortedEdits) {
+        if (tab.deletedRows.contains(entry.key) || entry.value.isEmpty) {
+          continue;
+        }
+        final setDoc = <String, dynamic>{};
+        for (final kv in entry.value.entries) {
+          final cIdx = result.columns.indexWhere((c) => c.name == kv.key);
+          final dt = cIdx >= 0 ? result.columns[cIdx].dataType : 'STRING';
+          setDoc[kv.key] = _parseMongoValueForColumn(kv.value, dt);
+        }
+        final filterJson = jsonEncode({'_id': idValueForRow(entry.key)});
+        final updateJson = jsonEncode({r'$set': setDoc});
+        cmds.add('db.${target.targetName}.updateOne($filterJson, $updateJson)');
+        updatedCount++;
+      }
+
+      final sortedDeletes = tab.deletedRows.toList()..sort();
+      for (final rowIdx in sortedDeletes) {
+        final filterJson = jsonEncode({'_id': idValueForRow(rowIdx)});
+        cmds.add('db.${target.targetName}.deleteOne($filterJson)');
+        deletedCount++;
+      }
+    } else {
+      // Redis custom command results
+      final keyColIdx = result.columns.indexWhere(
+        (c) => c.name.toLowerCase() == 'key',
+      );
+      final fieldColIdx = result.columns.indexWhere(
+        (c) => c.name.toLowerCase() == 'field',
+      );
+      final indexColIdx = result.columns.indexWhere(
+        (c) => c.name.toLowerCase() == 'index',
+      );
+
+      final sortedEdits = tab.editedCells.entries.toList()
+        ..sort((a, b) => a.key.compareTo(b.key));
+      for (final entry in sortedEdits) {
+        if (tab.deletedRows.contains(entry.key) || entry.value.isEmpty) {
+          continue;
+        }
+        final newVal = entry.value['value'] ?? entry.value.values.first ?? '';
+        switch (target.kind) {
+          case QueryEditTargetKind.redisStringKey:
+            cmds.add(
+              'SET ${quoteRedisArg(target.targetName)} ${quoteRedisArg(newVal)}',
+            );
+            updatedCount++;
+          case QueryEditTargetKind.redisHashKey:
+            if (fieldColIdx >= 0 && entry.key < result.rows.length) {
+              final fieldName = result.rows[entry.key][fieldColIdx].displayText;
+              cmds.add(
+                'HSET ${quoteRedisArg(target.targetName)} ${quoteRedisArg(fieldName)} ${quoteRedisArg(newVal)}',
+              );
+              updatedCount++;
+            }
+          case QueryEditTargetKind.redisHashField:
+            final fieldName = target.redisHashField ?? '';
+            cmds.add(
+              'HSET ${quoteRedisArg(target.targetName)} ${quoteRedisArg(fieldName)} ${quoteRedisArg(newVal)}',
+            );
+            updatedCount++;
+          case QueryEditTargetKind.redisListKey:
+            final listIdx =
+                (indexColIdx >= 0 && entry.key < result.rows.length
+                    ? int.tryParse(
+                          result.rows[entry.key][indexColIdx].displayText,
+                        ) ??
+                        entry.key
+                    : entry.key) +
+                target.redisListStartOffset;
+            cmds.add(
+              'LSET ${quoteRedisArg(target.targetName)} $listIdx ${quoteRedisArg(newVal)}',
+            );
+            updatedCount++;
+          case QueryEditTargetKind.redisMultiKeys:
+            final keyIdx =
+                indexColIdx >= 0 && entry.key < result.rows.length
+                    ? int.tryParse(
+                          result.rows[entry.key][indexColIdx].displayText,
+                        ) ??
+                        entry.key
+                    : entry.key;
+            if (keyIdx >= 0 && keyIdx < target.redisKeys.length) {
+              cmds.add(
+                'SET ${quoteRedisArg(target.redisKeys[keyIdx])} ${quoteRedisArg(newVal)}',
+              );
+              updatedCount++;
+            }
+          case QueryEditTargetKind.redisKeyTable:
+            if (keyColIdx >= 0 && entry.key < result.rows.length) {
+              final keyName = result.rows[entry.key][keyColIdx].displayText;
+              cmds.add(
+                'SET ${quoteRedisArg(keyName)} ${quoteRedisArg(newVal)}',
+              );
+              updatedCount++;
+            }
+          default:
+            break;
+        }
+      }
+
+      final sortedDeletes = tab.deletedRows.toList()..sort();
+      for (final rowIdx in sortedDeletes) {
+        switch (target.kind) {
+          case QueryEditTargetKind.redisStringKey:
+            cmds.add('DEL ${quoteRedisArg(target.targetName)}');
+            deletedCount++;
+          case QueryEditTargetKind.redisHashKey:
+            if (fieldColIdx >= 0 && rowIdx < result.rows.length) {
+              final fieldName = result.rows[rowIdx][fieldColIdx].displayText;
+              cmds.add(
+                'HDEL ${quoteRedisArg(target.targetName)} ${quoteRedisArg(fieldName)}',
+              );
+              deletedCount++;
+            }
+          case QueryEditTargetKind.redisKeyTable:
+            if (keyColIdx >= 0 && rowIdx < result.rows.length) {
+              final keyName = result.rows[rowIdx][keyColIdx].displayText;
+              cmds.add('DEL ${quoteRedisArg(keyName)}');
+              deletedCount++;
+            }
+          default:
+            break;
+        }
+      }
+    }
+
+    for (final cmd in cmds) {
+      await backend.executeQuery(
+        sessionId: session.sessionId,
+        sql: cmd,
+        maxRows: 50,
+      );
+    }
+
+    sw.stop();
+    tab.clearStagedChanges();
+    tab.selectedRowIndex = null;
+    _statusMessage =
+        'Committed ($updatedCount updated, $deletedCount deleted) in ${sw.elapsedMilliseconds}ms';
+
+    await runActiveQuery(overrideSql: tab.executedSql ?? tab.sql);
+    await refreshSchema();
+    return true;
   }
 
   Future<void> rollbackActiveTableChanges() async {
@@ -2902,6 +3171,12 @@ class WorkspaceController extends ChangeNotifier {
 
     tab.isRunning = true;
     tab.error = null;
+    if (!tab.isTableTab) {
+      tab.clearStagedChanges();
+      tab.selectedRowIndex = null;
+      tab.queryEditTarget = null;
+      tab.queryEditReadOnlyReason = null;
+    }
     notifyListeners();
 
     try {
@@ -2913,6 +3188,14 @@ class WorkspaceController extends ChangeNotifier {
       tab.result = res;
       tab.executedSql = query;
       tab.resultView = WorkspaceResultView.data;
+      if (!tab.isTableTab) {
+        await _resolveEditableTargetForCustomQuery(
+          session: session,
+          tab: tab,
+          query: query,
+          result: res,
+        );
+      }
       touchSessionActivity();
       _queryHistory.insert(
         0,
@@ -2954,6 +3237,60 @@ class WorkspaceController extends ChangeNotifier {
       tab.isRunning = false;
       notifyListeners();
     }
+  }
+
+  Future<void> _resolveEditableTargetForCustomQuery({
+    required ActiveSessionModel session,
+    required QueryTabModel tab,
+    required String query,
+    required QueryResultModel result,
+  }) async {
+    final resolution = resolveCustomQueryEditTarget(
+      engine: session.engine,
+      query: query,
+      result: result,
+      schemaTree: _schemaTree,
+      activeSchema: tab.selectedSchema,
+    );
+
+    if (!resolution.isEditable || resolution.target == null) {
+      tab.queryEditTarget = null;
+      tab.queryEditReadOnlyReason = resolution.readOnlyReason;
+      tab.tableDetails = null;
+      return;
+    }
+
+    var target = resolution.target!;
+    tab.queryEditReadOnlyReason = null;
+
+    if (target.kind == QueryEditTargetKind.sqlTable) {
+      try {
+        final details = await backend.describeTable(
+          sessionId: session.sessionId,
+          schema: target.schema,
+          table: target.targetName,
+        );
+        tab.tableDetails = details;
+        _cacheTableColumns(details.name, details.columns);
+        final realCols =
+            details.columns.map((c) => c.name.toLowerCase()).toSet();
+        final pkCols =
+            details.columns
+                .where((c) => c.isPrimaryKey)
+                .map((c) => c.name)
+                .toList();
+        target = target.copyWith(
+          editableColumns: realCols.isNotEmpty ? realCols : null,
+          primaryKeyColumns: pkCols,
+        );
+      } catch (_) {
+        tab.tableDetails = null;
+      }
+    } else {
+      tab.tableDetails = null;
+    }
+
+    tab.queryEditTarget = target;
   }
 
   Future<void> beginTransaction(DbIsolationLevel isolation) async {

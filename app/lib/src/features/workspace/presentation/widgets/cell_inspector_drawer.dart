@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/theme/dbdeck_theme.dart';
 import '../../models/workspace_models.dart';
+import '../../services/query_syntax_highlighter.dart';
 
 /// Slide-over Cell Inspector with Smart Type-Aware Editors (Boolean, Date/Time,
 /// UUID v4 generator, Enum dropdown, live JSON validation/format) + FK Lookup & Jump.
@@ -35,16 +36,25 @@ class CellInspectorDrawer extends StatefulWidget {
 }
 
 class _CellInspectorDrawerState extends State<CellInspectorDrawer> {
-  late TextEditingController _editCtrl;
+  late QuerySyntaxTextController _editCtrl;
   bool _isEditing = false;
   bool _jsonTreeMode = true;
 
   @override
   void initState() {
     super.initState();
-    _editCtrl = TextEditingController(
-      text: _formatValue(widget.selection.cell),
+    final initialText = _formatValue(widget.selection.cell);
+    _editCtrl = QuerySyntaxTextController(
+      text: initialText,
+      mode: QuerySyntaxMode.json,
+      highlightingEnabled: _looksLikeJson(initialText),
     );
+  }
+
+  bool _looksLikeJson(String value) {
+    final t = value.trim();
+    return (t.startsWith('{') && t.endsWith('}')) ||
+        (t.startsWith('[') && t.endsWith(']'));
   }
 
   @override
@@ -57,10 +67,12 @@ class _CellInspectorDrawerState extends State<CellInspectorDrawer> {
             widget.selection.cell.displayText ||
         oldWidget.selection.cell.isNull != widget.selection.cell.isNull) {
       _isEditing = false;
-      _editCtrl.text =
+      final nextText =
           widget.selection.cell.isNull
               ? ''
               : _formatValue(widget.selection.cell);
+      _editCtrl.text = nextText;
+      _editCtrl.updateConfig(highlightingEnabled: _looksLikeJson(nextText));
     }
   }
 

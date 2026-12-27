@@ -729,15 +729,17 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                       ),
                     ],
                   ),
-                  Container(
+                  ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 150),
-                    decoration: BoxDecoration(
+                    child: Material(
                       color: c.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: c.border),
-                    ),
-                    child:
-                        _visibleTables.isEmpty
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(color: c.border),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child:
+                          _visibleTables.isEmpty
                             ? Padding(
                               padding: const EdgeInsets.all(14),
                               child: Text(
@@ -786,6 +788,7 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                                 );
                               },
                             ),
+                    ),
                   ),
                   if (_estimatedSelectedRows >= 100000 &&
                       _mode != DbBackupMode.structureOnly) ...[

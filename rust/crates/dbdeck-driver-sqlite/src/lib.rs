@@ -296,23 +296,31 @@ impl DatabaseSession for SqliteSession {
         self.with_conn(|conn| {
             let mut stmt = conn
                 .prepare(
-                    "SELECT name, type FROM sqlite_master \
-                     WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' \
+                    "SELECT name, type, tbl_name FROM sqlite_master \
+                     WHERE type IN ('table', 'view', 'index', 'trigger') \
+                       AND name NOT LIKE 'sqlite_%' \
+                       AND (type != 'index' OR sql IS NOT NULL) \
                      ORDER BY type, name",
                 )
                 .map_err(|e| DbError::query(e.to_string()))?;
 
             let mut tables = Vec::new();
             let mut views = Vec::new();
+            let mut indexes = Vec::new();
+            let mut triggers = Vec::new();
 
             let rows = stmt
                 .query_map([], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                    ))
                 })
                 .map_err(|e| DbError::query(e.to_string()))?;
 
             for row in rows {
-                let (name, obj_type) = row.map_err(|e| DbError::query(e.to_string()))?;
+                let (name, obj_type, tbl_name) = row.map_err(|e| DbError::query(e.to_string()))?;
                 let row_count = if obj_type == "table" {
                     let count_sql = format!(
                         "SELECT COUNT(*) FROM {}",
@@ -325,29 +333,39 @@ impl DatabaseSession for SqliteSession {
                     None
                 };
 
+                let kind = match obj_type.as_str() {
+                    "view" => SchemaNodeKind::View,
+                    "index" => SchemaNodeKind::Index,
+                    "trigger" => SchemaNodeKind::Trigger,
+                    _ => SchemaNodeKind::Table,
+                };
+                let display_name = match (obj_type.as_str(), tbl_name.as_deref()) {
+                    ("index" | "trigger", Some(t)) if !t.is_empty() => format!("{name} ({t})"),
+                    _ => name.clone(),
+                };
+
                 let node = SchemaNode {
                     id: format!("main.{obj_type}.{name}"),
-                    name,
+                    name: display_name,
                     schema: Some("main".to_string()),
-                    kind: if obj_type == "view" {
-                        SchemaNodeKind::View
-                    } else {
-                        SchemaNodeKind::Table
-                    },
+                    kind,
                     row_count_estimate: row_count,
                     children: Vec::new(),
                 };
 
-                if obj_type == "view" {
-                    views.push(node);
-                } else {
-                    tables.push(node);
+                match obj_type.as_str() {
+                    "view" => views.push(node),
+                    "index" => indexes.push(node),
+                    "trigger" => triggers.push(node),
+                    _ => tables.push(node),
                 }
             }
 
             let mut children = Vec::new();
             children.extend(tables);
             children.extend(views);
+            children.extend(indexes);
+            children.extend(triggers);
 
             Ok(vec![SchemaNode {
                 id: "main".to_string(),

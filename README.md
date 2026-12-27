@@ -30,6 +30,10 @@ database-manager/
 - **OS-Native Credential Vault:** Passwords, SSH private keys, and passphrases are stored encrypted via `flutter_secure_storage` (Android Keystore AES-GCM/RSA-OAEP, iPadOS/iOS & macOS Keychain, Windows DPAPI, Linux libsecret) separately from connection metadata, enabling 1-tap reconnect without re-entering secrets.
 - **Production Safeguards:** SQL AST analysis warns before executing `DROP`, `TRUNCATE`, or `DELETE`/`UPDATE` without `WHERE`.
 
+## Extending DBDeck
+
+- **Adding a New Database Engine / Driver:** See [docs/ADDING_DATABASE_ENGINE.md](docs/ADDING_DATABASE_ENGINE.md) for the complete 5-layer checklist (Rust driver, FFI, sidebar object categories, object inspector/creator, syntax highlighting, editable custom queries, and dedicated workspace UI).
+
 ## Development Commands
 
 ### Test Rust Core Workspace

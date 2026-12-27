@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/theme/dbdeck_theme.dart';
 import '../../models/workspace_models.dart';
+import '../../services/query_syntax_highlighter.dart';
 
 /// Quotes a Redis command token cleanly so spaces, quotes, and newlines
 /// round-trip safely through `tokenize_redis_command` in Rust.
@@ -102,7 +103,10 @@ class RedisWorkspacePane extends StatefulWidget {
 
 class _RedisWorkspacePaneState extends State<RedisWorkspacePane> {
   final TextEditingController _searchCtrl = TextEditingController();
-  final TextEditingController _stringEditCtrl = TextEditingController();
+  final QuerySyntaxTextController _stringEditCtrl = QuerySyntaxTextController(
+    mode: QuerySyntaxMode.json,
+    highlightingEnabled: false,
+  );
   final TextEditingController _innerFilterCtrl = TextEditingController();
 
   bool _treeMode = true;
@@ -177,6 +181,7 @@ class _RedisWorkspacePaneState extends State<RedisWorkspacePane> {
     setState(() {
       _selectedKey = entry.key;
       _stringEditCtrl.text = entry.rawValue;
+      _stringEditCtrl.updateConfig(highlightingEnabled: looksJson);
       _stringDirty = false;
       _innerFilterCtrl.clear();
       _stringViewMode = looksJson ? 'json_tree' : 'text';
@@ -716,6 +721,10 @@ class _RedisWorkspacePaneState extends State<RedisWorkspacePane> {
         !_stringDirty &&
         activeEntry.normalizedType == 'string' &&
         _stringEditCtrl.text != activeEntry.rawValue) {
+      final trimmedRaw = activeEntry.rawValue.trim();
+      _stringEditCtrl.highlightingEnabled =
+          (trimmedRaw.startsWith('{') && trimmedRaw.endsWith('}')) ||
+          (trimmedRaw.startsWith('[') && trimmedRaw.endsWith(']'));
       _stringEditCtrl.text = activeEntry.rawValue;
     }
 
@@ -1730,15 +1739,20 @@ class _RedisWorkspacePaneState extends State<RedisWorkspacePane> {
                       : _stringViewMode == 'pretty' && parsedJson != null
                       ? SingleChildScrollView(
                         padding: const EdgeInsets.all(14),
-                        child: SelectableText(
-                          const JsonEncoder.withIndent(
-                            '  ',
-                          ).convert(parsedJson),
-                          style: TextStyle(
-                            fontFamily: DbDeckTheme.monoFontFamily,
-                            fontSize: 13,
-                            height: 1.5,
-                            color: c.textPrimary,
+                        child: SelectableText.rich(
+                          buildHighlightedTextSpan(
+                            text: const JsonEncoder.withIndent(
+                              '  ',
+                            ).convert(parsedJson),
+                            mode: QuerySyntaxMode.json,
+                            metadata: const QuerySyntaxMetadata(),
+                            palette: QuerySyntaxPalette.of(context),
+                            baseStyle: TextStyle(
+                              fontFamily: DbDeckTheme.monoFontFamily,
+                              fontSize: 13,
+                              height: 1.5,
+                              color: c.textPrimary,
+                            ),
                           ),
                         ),
                       )
@@ -1749,7 +1763,16 @@ class _RedisWorkspacePaneState extends State<RedisWorkspacePane> {
                         maxLines: null,
                         expands: true,
                         textAlignVertical: TextAlignVertical.top,
-                        onChanged: (_) {
+                        onChanged: (val) {
+                          final trimmedVal = val.trim();
+                          final looksJsonNow =
+                              (trimmedVal.startsWith('{') &&
+                                  trimmedVal.endsWith('}')) ||
+                              (trimmedVal.startsWith('[') &&
+                                  trimmedVal.endsWith(']'));
+                          _stringEditCtrl.updateConfig(
+                            highlightingEnabled: looksJsonNow,
+                          );
                           if (!_stringDirty) {
                             setState(() => _stringDirty = true);
                           }

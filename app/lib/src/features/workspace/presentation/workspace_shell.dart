@@ -11,7 +11,9 @@ import 'widgets/backup_restore_dialog.dart';
 import 'widgets/cell_inspector_drawer.dart';
 import 'widgets/connection_dialog.dart';
 import 'widgets/connection_sidebar.dart';
+import 'widgets/create_database_object_dialog.dart';
 import 'widgets/data_transfer_dialogs.dart';
+import 'widgets/database_object_inspector_dialog.dart';
 import 'widgets/db_objects_dialogs.dart';
 import 'widgets/er_diagram_dialog.dart';
 import 'widgets/mongo_workspace_pane.dart';
@@ -493,7 +495,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   Future<void> _openBulkEditDialog() async {
     final tab = widget.controller.activeTab;
-    final cols = tab?.result?.columns.map((c) => c.name).toList() ?? const [];
+    final cols =
+        tab?.result?.columns
+            .map((c) => c.name)
+            .where((col) => tab.canEditColumn(col))
+            .toList() ??
+        const [];
     if (tab == null || cols.isEmpty || tab.checkedRowIndices.isEmpty) return;
     final res = await showDialog<BulkEditColumnResult>(
       context: context,
@@ -518,8 +525,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           (_) => FindReplaceDialog(
             tab: tab,
             canWrite:
-                tab.isTableTab &&
-                !tab.isViewTab &&
+                tab.supportsRowEditing &&
                 session.accessMode != DbAccessMode.read,
             onReplaceAll: widget.controller.findAndReplaceStaged,
           ),
@@ -606,6 +612,81 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       builder:
           (_) => ServerMonitorDialog(
             onLoadMonitor: widget.controller.loadServerMonitor,
+          ),
+    );
+  }
+
+  Future<void> _openDatabaseObjectInspector(SchemaNodeModel node) async {
+    final session = widget.controller.activeSession;
+    if (session == null) return;
+    await showDialog<void>(
+      context: context,
+      builder:
+          (_) => DatabaseObjectInspectorDialog(
+            engine: session.engine,
+            node: node,
+            onRunInspectQuery: widget.controller.runRawNoSqlQuery,
+            onOpenInEditor: (sql) {
+              widget.controller.addNewTab(
+                title: node.name,
+                initialSql: sql,
+              );
+            },
+            onOpenPostgresObjects:
+                session.engine == DbEngineKind.postgres
+                    ? _openPostgresObjectsDialog
+                    : null,
+            canDrop: session.accessMode == DbAccessMode.full,
+            onDropObject: widget.controller.executeDdlStatements,
+          ),
+    );
+  }
+
+  Future<void> _openCreateDatabaseObjectDialog(
+    CreateDatabaseObjectKind kind, {
+    String? initialSchema,
+  }) async {
+    final session = widget.controller.activeSession;
+    if (session == null) return;
+
+    Future<List<({String name, String detail})>> loadAvailableExtensions() async {
+      final query =
+          session.engine == DbEngineKind.postgres
+              ? "SELECT name, COALESCE(default_version || ' — ' || comment, '') AS detail FROM pg_catalog.pg_available_extensions WHERE installed_version IS NULL ORDER BY name LIMIT 40"
+              : "SELECT extension_name AS name, COALESCE(description, '') AS detail FROM duckdb_extensions() WHERE NOT loaded ORDER BY extension_name LIMIT 40";
+      final res = await widget.controller.runRawNoSqlQuery(query);
+      if (!res.isTabular) return const [];
+      return [
+        for (final row in res.rows)
+          if (row.isNotEmpty && !row[0].isNull)
+            (
+              name: row[0].displayText,
+              detail: row.length > 1 && !row[1].isNull ? row[1].displayText : '',
+            ),
+      ];
+    }
+
+    await showDialog<bool>(
+      context: context,
+      builder:
+          (_) => CreateDatabaseObjectDialog(
+            engine: session.engine,
+            kind: kind,
+            availableSchemas: widget.controller.availableSchemas,
+            availableTables:
+                widget.controller.availableTables.map((t) => t.name).toList(),
+            initialSchema: initialSchema,
+            onLoadAvailableExtensions:
+                kind == CreateDatabaseObjectKind.extension
+                    ? loadAvailableExtensions
+                    : null,
+            onExecuteStatements: widget.controller.executeDdlStatements,
+            onOpenInEditor: (sql) {
+              widget.controller.addNewTab(
+                title: 'New ${kind.shortLabel}',
+                initialSql: sql,
+              );
+            },
           ),
     );
   }
@@ -698,7 +779,19 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               Navigator.of(context).pop();
             }
           },
+          onSelectObject: (node) {
+            if (!isExpanded && _scaffoldKey.currentState?.isDrawerOpen == true) {
+              Navigator.of(context).pop();
+            }
+            _openDatabaseObjectInspector(node);
+          },
           onCreateTable: _openCreateTableDialog,
+          onCreateObject: (kind, {schema}) {
+            if (!isExpanded && _scaffoldKey.currentState?.isDrawerOpen == true) {
+              Navigator.of(context).pop();
+            }
+            _openCreateDatabaseObjectDialog(kind, initialSchema: schema);
+          },
           onCreateView: () => _openCreateViewDialog(),
           onCreateNamespace: _openCreateNamespaceDialog,
           onDropNamespace: _confirmDropNamespace,

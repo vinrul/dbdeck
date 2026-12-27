@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../../core/theme/dbdeck_theme.dart';
 import '../../models/workspace_models.dart';
 import '../../services/query_autocomplete.dart';
+import '../../services/query_syntax_highlighter.dart';
 import 'read_analytics_dialogs.dart';
 import 'read_write_dialogs.dart';
 
@@ -63,7 +64,7 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
   static const _tapRegionGroupId = 'sql_editor_autocomplete_group';
   static const double _editorPadding = 14.0;
 
-  late TextEditingController _controller;
+  late QuerySyntaxTextController _controller;
   late bool _collapsed;
   final FocusNode _editorFocusNode = FocusNode();
   final ScrollController _editorScrollController = ScrollController();
@@ -127,11 +128,28 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
     _ => _sqlTouchSymbols,
   };
 
+  QuerySyntaxMode get _syntaxMode => switch (widget.engine) {
+    DbEngineKind.redis => QuerySyntaxMode.redis,
+    DbEngineKind.mongoDb => QuerySyntaxMode.mongoShell,
+    _ => QuerySyntaxMode.sql,
+  };
+
+  QuerySyntaxMetadata _buildSyntaxMetadata() =>
+      QuerySyntaxMetadata.fromWorkspace(
+        schemaTree: widget.schemaTree,
+        tableColumnsCache: widget.tableColumnsCache,
+        activeTableName: widget.activeTableName,
+      );
+
   @override
   void initState() {
     super.initState();
     _collapsed = widget.initiallyCollapsed;
-    _controller = TextEditingController(text: widget.sql);
+    _controller = QuerySyntaxTextController(
+      text: widget.sql,
+      mode: _syntaxMode,
+      metadata: _buildSyntaxMetadata(),
+    );
     _editorFocusNode.onKeyEvent = _handleEditorKeyEvent;
     _editorFocusNode.addListener(_onFocusChanged);
     _editorScrollController.addListener(_onEditorScrolled);
@@ -142,6 +160,15 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.tabId != widget.tabId) {
       _collapsed = widget.initiallyCollapsed;
+    }
+    if (oldWidget.engine != widget.engine ||
+        oldWidget.schemaTree != widget.schemaTree ||
+        oldWidget.tableColumnsCache != widget.tableColumnsCache ||
+        oldWidget.activeTableName != widget.activeTableName) {
+      _controller.updateConfig(
+        mode: _syntaxMode,
+        metadata: _buildSyntaxMetadata(),
+      );
     }
     if (oldWidget.tabId != widget.tabId ||
         (_controller.text != widget.sql && oldWidget.sql != widget.sql)) {
@@ -207,7 +234,11 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
     final anchorOffset = _completionResult.replaceStart.clamp(0, text.length);
 
     final painter = TextPainter(
-      text: TextSpan(text: text, style: _editorTextStyle(c)),
+      text: _controller.buildTextSpan(
+        context: context,
+        style: _editorTextStyle(c),
+        withComposing: false,
+      ),
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
     )..layout(maxWidth: contentWidth);

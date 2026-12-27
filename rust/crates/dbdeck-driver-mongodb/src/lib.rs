@@ -633,23 +633,57 @@ impl DatabaseSession for MongoDbSession {
         let mut roots = Vec::new();
         for db_name in db_names {
             let db = self.client.database(&db_name);
-            let coll_names = db.list_collection_names().await.unwrap_or_default();
             let mut children = Vec::new();
-            for coll in coll_names {
-                let est = db
-                    .collection::<Document>(&coll)
-                    .estimated_document_count()
-                    .await
-                    .ok();
-                children.push(SchemaNode {
-                    id: format!("{db_name}.table.{coll}"),
-                    name: coll,
-                    schema: Some(db_name.clone()),
-                    kind: SchemaNodeKind::Table,
-                    row_count_estimate: est,
-                    children: Vec::new(),
-                });
+            if let Ok(mut cursor) = db.list_collections().await {
+                while let Ok(Some(spec)) = cursor.try_next().await {
+                    let coll = spec.name;
+                    let is_view = matches!(
+                        spec.collection_type,
+                        mongodb::results::CollectionType::View
+                    );
+                    let est = if is_view {
+                        None
+                    } else {
+                        db.collection::<Document>(&coll)
+                            .estimated_document_count()
+                            .await
+                            .ok()
+                    };
+                    children.push(SchemaNode {
+                        id: format!(
+                            "{db_name}.{}.{coll}",
+                            if is_view { "view" } else { "table" }
+                        ),
+                        name: coll,
+                        schema: Some(db_name.clone()),
+                        kind: if is_view {
+                            SchemaNodeKind::View
+                        } else {
+                            SchemaNodeKind::Table
+                        },
+                        row_count_estimate: est,
+                        children: Vec::new(),
+                    });
+                }
+            } else {
+                let coll_names = db.list_collection_names().await.unwrap_or_default();
+                for coll in coll_names {
+                    let est = db
+                        .collection::<Document>(&coll)
+                        .estimated_document_count()
+                        .await
+                        .ok();
+                    children.push(SchemaNode {
+                        id: format!("{db_name}.table.{coll}"),
+                        name: coll,
+                        schema: Some(db_name.clone()),
+                        kind: SchemaNodeKind::Table,
+                        row_count_estimate: est,
+                        children: Vec::new(),
+                    });
+                }
             }
+            children.sort_by(|a, b| a.name.cmp(&b.name));
             roots.push(SchemaNode {
                 id: format!("db.{db_name}"),
                 name: db_name.clone(),
