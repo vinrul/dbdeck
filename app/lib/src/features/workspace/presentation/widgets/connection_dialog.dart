@@ -91,6 +91,8 @@ class _PasteConnectionUrlDialogState extends State<_PasteConnectionUrlDialog> {
                 autofocus: true,
                 autocorrect: false,
                 enableSuggestions: false,
+                smartQuotesType: SmartQuotesType.disabled,
+                smartDashesType: SmartDashesType.disabled,
                 maxLines: 3,
                 minLines: 1,
                 style: const TextStyle(
@@ -1003,6 +1005,10 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                         secondFlex: 1,
                         first: TextFormField(
                           controller: _hostCtrl,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          smartQuotesType: SmartQuotesType.disabled,
+                          smartDashesType: SmartDashesType.disabled,
                           decoration: InputDecoration(
                             labelText:
                                 _engine == DbEngineKind.mongoDb
@@ -1030,6 +1036,10 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                         stack: isCompactPhone,
                         first: TextFormField(
                           controller: _databaseCtrl,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          smartQuotesType: SmartQuotesType.disabled,
+                          smartDashesType: SmartDashesType.disabled,
                           decoration: InputDecoration(
                             labelText:
                                 _engine == DbEngineKind.redis
@@ -1067,6 +1077,10 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                         stack: isCompactPhone,
                         first: TextFormField(
                           controller: _userCtrl,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          smartQuotesType: SmartQuotesType.disabled,
+                          smartDashesType: SmartDashesType.disabled,
                           decoration: InputDecoration(
                             labelText:
                                 _engine == DbEngineKind.redis
@@ -1080,6 +1094,8 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                           obscureText: _obscureDbPassword,
                           autocorrect: false,
                           enableSuggestions: false,
+                          smartQuotesType: SmartQuotesType.disabled,
+                          smartDashesType: SmartDashesType.disabled,
                           decoration: InputDecoration(
                             labelText: 'Password',
                             suffixIcon: _passwordVisibilityToggle(
@@ -1143,6 +1159,10 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                                     flex: 3,
                                     child: TextFormField(
                                       controller: _sshHostCtrl,
+                                      autocorrect: false,
+                                      enableSuggestions: false,
+                                      smartQuotesType: SmartQuotesType.disabled,
+                                      smartDashesType: SmartDashesType.disabled,
                                       decoration: const InputDecoration(
                                         labelText: 'SSH Bastion Host',
                                       ),
@@ -1170,6 +1190,10 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                               const SizedBox(height: 10),
                               TextFormField(
                                 controller: _sshUserCtrl,
+                                autocorrect: false,
+                                enableSuggestions: false,
+                                smartQuotesType: SmartQuotesType.disabled,
+                                smartDashesType: SmartDashesType.disabled,
                                 decoration: const InputDecoration(
                                   labelText: 'SSH Username',
                                 ),
@@ -1207,6 +1231,8 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                                   obscureText: _obscureSshPassword,
                                   autocorrect: false,
                                   enableSuggestions: false,
+                                  smartQuotesType: SmartQuotesType.disabled,
+                                  smartDashesType: SmartDashesType.disabled,
                                   decoration: InputDecoration(
                                     labelText: 'SSH Password',
                                     suffixIcon: _passwordVisibilityToggle(
@@ -1413,6 +1439,8 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                                     maxLines: 4,
                                     autocorrect: false,
                                     enableSuggestions: false,
+                                    smartQuotesType: SmartQuotesType.disabled,
+                                    smartDashesType: SmartDashesType.disabled,
                                     onChanged: (_) {
                                       setState(() {
                                         if (_loadedKeyFileName != null) {
@@ -1465,6 +1493,8 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                                   obscureText: _obscureSshPassphrase,
                                   autocorrect: false,
                                   enableSuggestions: false,
+                                  smartQuotesType: SmartQuotesType.disabled,
+                                  smartDashesType: SmartDashesType.disabled,
                                   decoration: InputDecoration(
                                     labelText: 'Key Passphrase (optional)',
                                     suffixIcon: _passwordVisibilityToggle(
@@ -1485,6 +1515,10 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                               const SizedBox(height: 10),
                               TextFormField(
                                 controller: _sshFingerprintCtrl,
+                                autocorrect: false,
+                                enableSuggestions: false,
+                                smartQuotesType: SmartQuotesType.disabled,
+                                smartDashesType: SmartDashesType.disabled,
                                 decoration: const InputDecoration(
                                   labelText:
                                       'Expected SHA-256 Host Fingerprint (optional)',

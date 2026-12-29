@@ -8,6 +8,7 @@ import 'package:dbdeck/src/features/workspace/models/workspace_models.dart';
 import 'package:dbdeck/src/features/workspace/presentation/widgets/connection_dialog.dart';
 import 'package:dbdeck/src/features/workspace/presentation/widgets/settings_dialog.dart';
 import 'package:dbdeck/src/features/workspace/presentation/widgets/sql_editor_pane.dart';
+import 'package:dbdeck/src/features/workspace/services/code_input_formatters.dart';
 import 'package:dbdeck/src/features/workspace/services/connection_uri_parser.dart';
 import 'package:dbdeck/src/features/workspace/services/sql_formatter.dart';
 import 'package:dbdeck/src/features/workspace/state/workspace_controller.dart';
@@ -653,6 +654,102 @@ void main() {
       expect(ctrl.activeSession, isNull);
 
       ctrl.dispose();
+    });
+  });
+
+  group('iOS Smart Punctuation Normalization', () {
+    test('normalizes curly single/double quotes and smart dashes with accurate caret offset', () {
+      const formatter = CodeSmartPunctuationFormatter();
+
+      const oldVal = TextEditingValue(
+        text: 'SELECT * FROM personel WHERE nrp=',
+        selection: TextSelection.collapsed(offset: 33),
+      );
+      const curlyInput = TextEditingValue(
+        text: 'SELECT * FROM personel WHERE nrp=\u201885070008\u2019',
+        selection: TextSelection.collapsed(offset: 43),
+      );
+      final normalized = formatter.formatEditUpdate(oldVal, curlyInput);
+      expect(normalized.text, "SELECT * FROM personel WHERE nrp='85070008'");
+      expect(normalized.selection, const TextSelection.collapsed(offset: 43));
+
+      // Smart em-dash (from typing `--` on iOS) expands 1 -> 2 chars and shifts caret by +1
+      const dashInput = TextEditingValue(
+        text: 'SELECT 1 \u2014 comment',
+        selection: TextSelection.collapsed(offset: 18),
+      );
+      final dashNormalized = formatter.formatEditUpdate(
+        TextEditingValue.empty,
+        dashInput,
+      );
+      expect(dashNormalized.text, 'SELECT 1 -- comment');
+      expect(dashNormalized.selection, const TextSelection.collapsed(offset: 19));
+
+      // JSON mode preserves em-dash in data while normalizing curly double quotes
+      const jsonFormatter = CodeSmartPunctuationFormatter(
+        normalizeSmartDashes: false,
+      );
+      const curlyJson = TextEditingValue(
+        text: '{\u201cstatus\u201d: \u201cactive \u2014 ok\u201d}',
+        selection: TextSelection.collapsed(offset: 25),
+      );
+      final jsonNormalized = jsonFormatter.formatEditUpdate(
+        TextEditingValue.empty,
+        curlyJson,
+      );
+      expect(jsonNormalized.text, '{"status": "active \u2014 ok"}');
+      expect(jsonNormalized.selection, const TextSelection.collapsed(offset: 25));
+
+      // Pure ASCII fast-path returns the exact same instance
+      const plain = TextEditingValue(
+        text: "SELECT 'ok'",
+        selection: TextSelection.collapsed(offset: 11),
+      );
+      expect(identical(formatter.formatEditUpdate(oldVal, plain), plain), isTrue);
+    });
+
+    testWidgets('SqlEditorPane disables iOS smart punctuation and normalizes curly quotes', (
+      tester,
+    ) async {
+      var latestSql = '';
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DbDeckTheme.light(),
+          home: Scaffold(
+            body: SqlEditorPane(
+              tabId: 't1',
+              sql: '',
+              isRunning: false,
+              safety: const QuerySafetyModel(
+                level: 'safe',
+                isWrite: false,
+                isDdlOrAdmin: false,
+                statementCount: 1,
+              ),
+              accessMode: DbAccessMode.read,
+              isProduction: false,
+              onChanged: (v) => latestSql = v,
+              onRun: ({overrideSql}) {},
+            ),
+          ),
+        ),
+      );
+
+      final tf = tester.widget<TextField>(
+        find.byKey(const Key('sql_editor_textfield')),
+      );
+      expect(tf.smartQuotesType, SmartQuotesType.disabled);
+      expect(tf.smartDashesType, SmartDashesType.disabled);
+      expect(tf.autocorrect, isFalse);
+      expect(tf.enableSuggestions, isFalse);
+
+      await tester.enterText(
+        find.byKey(const Key('sql_editor_textfield')),
+        'SELECT * FROM personel WHERE nrp=\u201885070008\u2019',
+      );
+      await tester.pump();
+
+      expect(latestSql, "SELECT * FROM personel WHERE nrp='85070008'");
     });
   });
 }

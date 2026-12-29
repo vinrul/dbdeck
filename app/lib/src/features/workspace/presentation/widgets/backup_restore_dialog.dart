@@ -886,6 +886,10 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                       child: TextField(
                         key: const Key('backup_output_path_field'),
                         controller: _outputPathCtrl,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartQuotesType: SmartQuotesType.disabled,
+                        smartDashesType: SmartDashesType.disabled,
                         onChanged: (_) => setState(() {}),
                         style: const TextStyle(
                           fontFamily: DbDeckTheme.monoFontFamily,
@@ -1018,6 +1022,10 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                       child: TextField(
                         key: const Key('restore_path_field'),
                         controller: _restorePathCtrl,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartQuotesType: SmartQuotesType.disabled,
+                        smartDashesType: SmartDashesType.disabled,
                         style: const TextStyle(
                           fontFamily: DbDeckTheme.monoFontFamily,
                           fontSize: 12,

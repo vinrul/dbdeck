@@ -195,6 +195,10 @@ class _AddRedisKeyDialogState extends State<AddRedisKeyDialog> {
                   key: const Key('redis_key_name_field'),
                   controller: _keyCtrl,
                   autofocus: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  smartQuotesType: SmartQuotesType.disabled,
+                  smartDashesType: SmartDashesType.disabled,
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     labelText: 'Key Name',
@@ -241,6 +245,10 @@ class _AddRedisKeyDialogState extends State<AddRedisKeyDialog> {
                 TextFormField(
                   key: const Key('redis_key_value_field'),
                   controller: _valueCtrl,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  smartQuotesType: SmartQuotesType.disabled,
+                  smartDashesType: SmartDashesType.disabled,
                   maxLines: 4,
                   onChanged: (_) => setState(() {}),
                   style: const TextStyle(
@@ -404,6 +412,10 @@ class _CreateMongoCollectionDialogState
               key: const Key('mongo_collection_name_field'),
               controller: _nameCtrl,
               autofocus: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              smartQuotesType: SmartQuotesType.disabled,
+              smartDashesType: SmartDashesType.disabled,
               onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
                 labelText: 'Collection Name',

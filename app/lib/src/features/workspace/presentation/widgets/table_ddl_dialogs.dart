@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/dbdeck_theme.dart';
 import '../../models/workspace_models.dart';
+import '../../services/code_input_formatters.dart';
 import 'ddl_sql_preview.dart';
 
 class DefaultPreset {
@@ -452,6 +453,13 @@ class _CreateTableDialogState extends State<CreateTableDialog> {
                                 Expanded(
                                   child: TextFormField(
                                     controller: _rows[i].defaultCtrl,
+                                    autocorrect: false,
+                                    enableSuggestions: false,
+                                    smartQuotesType: SmartQuotesType.disabled,
+                                    smartDashesType: SmartDashesType.disabled,
+                                    inputFormatters: const [
+                                      CodeSmartPunctuationFormatter(),
+                                    ],
                                     enabled:
                                         !_rows[i].autoIncrement &&
                                         !_rows[i].autoUuid,
@@ -937,6 +945,11 @@ class _ColumnEditorDialogState extends State<ColumnEditorDialog> {
                 TextFormField(
                   key: const Key('column_editor_default_field'),
                   controller: _defaultCtrl,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  smartQuotesType: SmartQuotesType.disabled,
+                  smartDashesType: SmartDashesType.disabled,
+                  inputFormatters: const [CodeSmartPunctuationFormatter()],
                   enabled: !_autoIncrement && !_autoUuid,
                   decoration: InputDecoration(
                     labelText:
@@ -1168,6 +1181,10 @@ class _ColumnFilterDialogState extends State<ColumnFilterDialog> {
                 key: const Key('column_filter_value_field'),
                 controller: _valCtrl,
                 autofocus: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                smartQuotesType: SmartQuotesType.disabled,
+                smartDashesType: SmartDashesType.disabled,
                 decoration: InputDecoration(
                   labelText: 'Value (${widget.columnType})',
                   hintText: 'Type filter value...',
@@ -2073,6 +2090,11 @@ class _AddConstraintDialogState extends State<AddConstraintDialog> {
             if (_kind == 'CHECK')
               TextField(
                 controller: _checkCtrl,
+                autocorrect: false,
+                enableSuggestions: false,
+                smartQuotesType: SmartQuotesType.disabled,
+                smartDashesType: SmartDashesType.disabled,
+                inputFormatters: const [CodeSmartPunctuationFormatter()],
                 onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   labelText: 'CHECK Expression',
@@ -2195,6 +2217,11 @@ class _CreateTriggerDialogState extends State<CreateTriggerDialog> {
         child: TextField(
           key: const Key('create_trigger_sql_field'),
           controller: _sqlCtrl,
+          autocorrect: false,
+          enableSuggestions: false,
+          smartQuotesType: SmartQuotesType.disabled,
+          smartDashesType: SmartDashesType.disabled,
+          inputFormatters: const [CodeSmartPunctuationFormatter()],
           maxLines: 9,
           style: const TextStyle(
             fontFamily: DbDeckTheme.monoFontFamily,

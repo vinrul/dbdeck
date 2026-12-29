@@ -1279,6 +1279,10 @@ class _QueryParametersDialogState extends State<QueryParametersDialog> {
                       child: TextField(
                         key: Key('sql_param_$p'),
                         controller: _ctrls[p],
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartQuotesType: SmartQuotesType.disabled,
+                        smartDashesType: SmartDashesType.disabled,
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
                           labelText: ':$p',

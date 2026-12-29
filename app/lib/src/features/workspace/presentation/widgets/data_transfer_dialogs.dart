@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/theme/dbdeck_theme.dart';
 import '../../models/workspace_models.dart';
+import '../../services/code_input_formatters.dart';
 
 /// Export Table Data / Schema DDL dialog (CSV, JSON, SQL INSERT, Schema DDL).
 class ExportTableDialog extends StatefulWidget {
@@ -507,6 +508,10 @@ class _ImportRowsDialogState extends State<ImportRowsDialog> {
               TextField(
                 key: const Key('import_raw_input'),
                 controller: _inputCtrl,
+                autocorrect: false,
+                enableSuggestions: false,
+                smartQuotesType: SmartQuotesType.disabled,
+                smartDashesType: SmartDashesType.disabled,
                 maxLines: 6,
                 onChanged: (_) => _parseInput(),
                 style: const TextStyle(
@@ -703,6 +708,11 @@ class _RunSqlScriptDialogState extends State<RunSqlScriptDialog> {
             TextField(
               key: const Key('run_sql_script_field'),
               controller: _scriptCtrl,
+              autocorrect: false,
+              enableSuggestions: false,
+              smartQuotesType: SmartQuotesType.disabled,
+              smartDashesType: SmartDashesType.disabled,
+              inputFormatters: const [CodeSmartPunctuationFormatter()],
               maxLines: 11,
               onChanged: (_) => setState(() {}),
               style: const TextStyle(

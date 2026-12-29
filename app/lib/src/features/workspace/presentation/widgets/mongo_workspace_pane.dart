@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/theme/dbdeck_theme.dart';
 import '../../models/workspace_models.dart';
+import '../../services/code_input_formatters.dart';
 import '../../services/query_syntax_highlighter.dart';
 
 enum MongoCollectionViewMode { documents, json, table, indexes, stats }
@@ -555,6 +556,13 @@ class _MongoWorkspacePaneState extends State<MongoWorkspacePane> {
             child: TextField(
               key: key,
               controller: controller,
+              autocorrect: false,
+              enableSuggestions: false,
+              smartQuotesType: SmartQuotesType.disabled,
+              smartDashesType: SmartDashesType.disabled,
+              inputFormatters: const [
+                CodeSmartPunctuationFormatter(normalizeSmartDashes: false),
+              ],
               onSubmitted: (_) => _runFind(),
               style: TextStyle(
                 fontFamily: DbDeckTheme.monoFontFamily,
@@ -1532,6 +1540,10 @@ class _MongoCreateIndexDialogState extends State<_MongoCreateIndexDialog> {
               key: const Key('mongo_index_field_input'),
               controller: _fieldCtrl,
               autofocus: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              smartQuotesType: SmartQuotesType.disabled,
+              smartDashesType: SmartDashesType.disabled,
               decoration: const InputDecoration(
                 labelText: 'Field Name',
                 hintText: 'e.g. email or user.id',
@@ -1550,6 +1562,10 @@ class _MongoCreateIndexDialogState extends State<_MongoCreateIndexDialog> {
             const SizedBox(height: 12),
             TextField(
               controller: _nameCtrl,
+              autocorrect: false,
+              enableSuggestions: false,
+              smartQuotesType: SmartQuotesType.disabled,
+              smartDashesType: SmartDashesType.disabled,
               decoration: const InputDecoration(
                 labelText: 'Index Name (optional)',
                 hintText: 'e.g. idx_email_unique',
@@ -1695,6 +1711,13 @@ class _MongoDocumentEditorDialogState
               child: TextField(
                 key: const Key('mongo_doc_json_editor'),
                 controller: _ctrl,
+                autocorrect: false,
+                enableSuggestions: false,
+                smartQuotesType: SmartQuotesType.disabled,
+                smartDashesType: SmartDashesType.disabled,
+                inputFormatters: const [
+                  CodeSmartPunctuationFormatter(normalizeSmartDashes: false),
+                ],
                 onChanged: (_) => _validate(),
                 maxLines: null,
                 expands: true,

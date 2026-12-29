@@ -106,6 +106,10 @@ extension _ConnectionDialogLocalStorage on _ConnectionDialogState {
             TextFormField(
               key: const Key('new_db_filename_field'),
               controller: _newDbFileNameCtrl,
+              autocorrect: false,
+              enableSuggestions: false,
+              smartQuotesType: SmartQuotesType.disabled,
+              smartDashesType: SmartDashesType.disabled,
               decoration: InputDecoration(
                 labelText: 'New ${_engine.label} File Name',
                 hintText: isDuck ? 'analytics.duckdb' : 'my_database.db',
@@ -130,6 +134,10 @@ extension _ConnectionDialogLocalStorage on _ConnectionDialogState {
               TextFormField(
                 key: const Key('sqlite_path_field'),
                 controller: _sqlitePathCtrl,
+                autocorrect: false,
+                enableSuggestions: false,
+                smartQuotesType: SmartQuotesType.disabled,
+                smartDashesType: SmartDashesType.disabled,
                 style: const TextStyle(
                   fontFamily: DbDeckTheme.monoFontFamily,
                   fontSize: 12,
@@ -176,6 +184,10 @@ extension _ConnectionDialogLocalStorage on _ConnectionDialogState {
                     child: TextFormField(
                       key: const Key('sqlite_path_field'),
                       controller: _sqlitePathCtrl,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      smartQuotesType: SmartQuotesType.disabled,
+                      smartDashesType: SmartDashesType.disabled,
                       style: const TextStyle(
                         fontFamily: DbDeckTheme.monoFontFamily,
                         fontSize: 12,
@@ -263,6 +275,10 @@ extension _ConnectionDialogLocalStorage on _ConnectionDialogState {
               TextFormField(
                 key: const Key('sqlite_path_field'),
                 controller: _sqlitePathCtrl,
+                autocorrect: false,
+                enableSuggestions: false,
+                smartQuotesType: SmartQuotesType.disabled,
+                smartDashesType: SmartDashesType.disabled,
                 style: const TextStyle(
                   fontFamily: DbDeckTheme.monoFontFamily,
                   fontSize: 12,
@@ -303,6 +319,10 @@ extension _ConnectionDialogLocalStorage on _ConnectionDialogState {
                     child: TextFormField(
                       key: const Key('sqlite_path_field'),
                       controller: _sqlitePathCtrl,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      smartQuotesType: SmartQuotesType.disabled,
+                      smartDashesType: SmartDashesType.disabled,
                       style: const TextStyle(
                         fontFamily: DbDeckTheme.monoFontFamily,
                         fontSize: 12,

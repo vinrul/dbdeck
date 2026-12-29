@@ -801,6 +801,10 @@ extension _ResultGridTableView on _ResultGridPaneState {
             key: const Key('inline_cell_editor'),
             controller: _inlineCtrl,
             focusNode: _inlineFocus,
+            autocorrect: false,
+            enableSuggestions: false,
+            smartQuotesType: SmartQuotesType.disabled,
+            smartDashesType: SmartDashesType.disabled,
             style: TextStyle(
               fontFamily: DbDeckTheme.monoFontFamily,
               fontSize: 12.5,

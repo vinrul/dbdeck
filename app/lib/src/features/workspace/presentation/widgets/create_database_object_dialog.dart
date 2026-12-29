@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/dbdeck_theme.dart';
 import '../../models/workspace_models.dart';
+import '../../services/code_input_formatters.dart';
 import '../../services/query_syntax_highlighter.dart';
 import 'ddl_sql_preview.dart';
 import 'redis_workspace_pane.dart';
@@ -1072,6 +1073,11 @@ class _CreateDatabaseObjectDialogState
           TextField(
             key: const Key('create_obj_body_field'),
             controller: _bodyCtrl,
+            autocorrect: false,
+            enableSuggestions: false,
+            smartQuotesType: SmartQuotesType.disabled,
+            smartDashesType: SmartDashesType.disabled,
+            inputFormatters: const [CodeSmartPunctuationFormatter()],
             maxLines: 5,
             onChanged: (_) => setState(() {}),
             style: const TextStyle(
@@ -1111,6 +1117,11 @@ class _CreateDatabaseObjectDialogState
           TextField(
             key: const Key('create_obj_body_field'),
             controller: _bodyCtrl,
+            autocorrect: false,
+            enableSuggestions: false,
+            smartQuotesType: SmartQuotesType.disabled,
+            smartDashesType: SmartDashesType.disabled,
+            inputFormatters: const [CodeSmartPunctuationFormatter()],
             maxLines: 5,
             onChanged: (_) => setState(() {}),
             style: const TextStyle(
@@ -1188,6 +1199,11 @@ class _CreateDatabaseObjectDialogState
           const SizedBox(height: 10),
           TextField(
             controller: _bodyCtrl,
+            autocorrect: false,
+            enableSuggestions: false,
+            smartQuotesType: SmartQuotesType.disabled,
+            smartDashesType: SmartDashesType.disabled,
+            inputFormatters: const [CodeSmartPunctuationFormatter()],
             maxLines: 4,
             onChanged: (_) => setState(() {}),
             style: const TextStyle(
@@ -1317,6 +1333,11 @@ class _CreateDatabaseObjectDialogState
           TextField(
             key: const Key('create_obj_type_spec_field'),
             controller: _typeSpecCtrl,
+            autocorrect: false,
+            enableSuggestions: false,
+            smartQuotesType: SmartQuotesType.disabled,
+            smartDashesType: SmartDashesType.disabled,
+            inputFormatters: const [CodeSmartPunctuationFormatter()],
             maxLines: 3,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
@@ -1392,6 +1413,11 @@ class _CreateDatabaseObjectDialogState
         return [
           TextField(
             controller: _eventScheduleCtrl,
+            autocorrect: false,
+            enableSuggestions: false,
+            smartQuotesType: SmartQuotesType.disabled,
+            smartDashesType: SmartDashesType.disabled,
+            inputFormatters: const [CodeSmartPunctuationFormatter()],
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
               labelText: 'ON SCHEDULE',
@@ -1402,6 +1428,11 @@ class _CreateDatabaseObjectDialogState
           const SizedBox(height: 10),
           TextField(
             controller: _bodyCtrl,
+            autocorrect: false,
+            enableSuggestions: false,
+            smartQuotesType: SmartQuotesType.disabled,
+            smartDashesType: SmartDashesType.disabled,
+            inputFormatters: const [CodeSmartPunctuationFormatter()],
             maxLines: 4,
             onChanged: (_) => setState(() {}),
             style: const TextStyle(
@@ -1468,6 +1499,11 @@ class _CreateDatabaseObjectDialogState
           ],
           TextField(
             controller: _bodyCtrl,
+            autocorrect: false,
+            enableSuggestions: false,
+            smartQuotesType: SmartQuotesType.disabled,
+            smartDashesType: SmartDashesType.disabled,
+            inputFormatters: const [CodeSmartPunctuationFormatter()],
             maxLines: 5,
             onChanged: (_) => setState(() {}),
             style: const TextStyle(
@@ -1500,6 +1536,13 @@ class _CreateDatabaseObjectDialogState
           ],
           TextField(
             controller: _mongoPipelineCtrl,
+            autocorrect: false,
+            enableSuggestions: false,
+            smartQuotesType: SmartQuotesType.disabled,
+            smartDashesType: SmartDashesType.disabled,
+            inputFormatters: const [
+              CodeSmartPunctuationFormatter(normalizeSmartDashes: false),
+            ],
             maxLines: 5,
             onChanged: (_) => setState(() {}),
             style: const TextStyle(
@@ -1527,6 +1570,11 @@ class _CreateDatabaseObjectDialogState
           const SizedBox(height: 10),
           TextField(
             controller: _bodyCtrl,
+            autocorrect: false,
+            enableSuggestions: false,
+            smartQuotesType: SmartQuotesType.disabled,
+            smartDashesType: SmartDashesType.disabled,
+            inputFormatters: const [CodeSmartPunctuationFormatter()],
             maxLines: 6,
             onChanged: (_) => setState(() {}),
             style: const TextStyle(

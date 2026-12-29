@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/theme/dbdeck_theme.dart';
 import '../../models/workspace_models.dart';
+import '../../services/code_input_formatters.dart';
 import 'ddl_sql_preview.dart';
 
 /// Rename an existing table with live SQL Preview.
@@ -468,6 +469,10 @@ class _ViewEditorDialogState extends State<ViewEditorDialog> {
                 key: const Key('view_name_field'),
                 controller: _nameCtrl,
                 readOnly: widget.existingName != null,
+                autocorrect: false,
+                enableSuggestions: false,
+                smartQuotesType: SmartQuotesType.disabled,
+                smartDashesType: SmartDashesType.disabled,
                 onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(labelText: 'View Name'),
               ),
@@ -490,6 +495,11 @@ class _ViewEditorDialogState extends State<ViewEditorDialog> {
               TextField(
                 key: const Key('view_query_field'),
                 controller: _queryCtrl,
+                autocorrect: false,
+                enableSuggestions: false,
+                smartQuotesType: SmartQuotesType.disabled,
+                smartDashesType: SmartDashesType.disabled,
+                inputFormatters: const [CodeSmartPunctuationFormatter()],
                 maxLines: 7,
                 onChanged: (_) => setState(() {}),
                 style: const TextStyle(
@@ -696,6 +706,10 @@ class _CreatePartitionDialogState extends State<CreatePartitionDialog> {
               TextField(
                 key: const Key('partition_name_field'),
                 controller: _nameCtrl,
+                autocorrect: false,
+                enableSuggestions: false,
+                smartQuotesType: SmartQuotesType.disabled,
+                smartDashesType: SmartDashesType.disabled,
                 onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(labelText: 'Partition Name'),
               ),
@@ -703,6 +717,11 @@ class _CreatePartitionDialogState extends State<CreatePartitionDialog> {
               TextField(
                 key: const Key('partition_bound_field'),
                 controller: _boundCtrl,
+                autocorrect: false,
+                enableSuggestions: false,
+                smartQuotesType: SmartQuotesType.disabled,
+                smartDashesType: SmartDashesType.disabled,
+                inputFormatters: const [CodeSmartPunctuationFormatter()],
                 onChanged: (_) => setState(() {}),
                 style: const TextStyle(
                   fontFamily: DbDeckTheme.monoFontFamily,

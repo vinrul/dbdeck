@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/theme/dbdeck_theme.dart';
 import '../../models/workspace_models.dart';
+import '../../services/code_input_formatters.dart';
 import '../../services/query_autocomplete.dart';
 import '../../services/query_syntax_highlighter.dart';
 import '../../services/sql_formatter.dart';
@@ -1098,6 +1099,13 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
                       controller: _controller,
                       focusNode: _editorFocusNode,
                       scrollController: _editorScrollController,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      smartQuotesType: SmartQuotesType.disabled,
+                      smartDashesType: SmartDashesType.disabled,
+                      inputFormatters: const [
+                        CodeSmartPunctuationFormatter(),
+                      ],
                       onChanged: (val) {
                         widget.onChanged(val);
                         _updateCompletions();

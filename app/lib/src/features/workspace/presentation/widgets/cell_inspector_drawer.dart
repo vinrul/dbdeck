@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/theme/dbdeck_theme.dart';
 import '../../models/workspace_models.dart';
+import '../../services/code_input_formatters.dart';
 import '../../services/query_syntax_highlighter.dart';
 
 /// Slide-over Cell Inspector with Smart Type-Aware Editors (Boolean, Date/Time,
@@ -614,6 +615,16 @@ class _CellInspectorDrawerState extends State<CellInspectorDrawer> {
         TextField(
           key: const Key('inspector_edit_field'),
           controller: _editCtrl,
+          autocorrect: false,
+          enableSuggestions: false,
+          smartQuotesType: SmartQuotesType.disabled,
+          smartDashesType: SmartDashesType.disabled,
+          inputFormatters:
+              _isJsonType
+                  ? const [
+                    CodeSmartPunctuationFormatter(normalizeSmartDashes: false),
+                  ]
+                  : null,
           maxLines: _isJsonType ? 9 : 5,
           minLines: _isJsonType ? 4 : 2,
           onChanged: (_) => setState(() {}),

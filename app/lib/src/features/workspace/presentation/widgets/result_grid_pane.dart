@@ -822,6 +822,10 @@ class _ResultGridPaneState extends State<ResultGridPane> {
             child: TextField(
               key: const Key('grid_quick_search_field'),
               controller: _quickSearchCtrl,
+              autocorrect: false,
+              enableSuggestions: false,
+              smartQuotesType: SmartQuotesType.disabled,
+              smartDashesType: SmartDashesType.disabled,
               onChanged: widget.onQuickSearchChanged,
               style: const TextStyle(fontSize: 12),
               decoration: InputDecoration(
