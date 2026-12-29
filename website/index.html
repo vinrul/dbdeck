@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DBDeck — Native Database Manager for Tablet, Mobile &amp; Desktop</title>
+  <meta name="description" content="DBDeck is a fast, native, open-source database manager built with Rust Core & Flutter GPU for PostgreSQL, MySQL, MariaDB, SQLite, DuckDB, MongoDB, and Redis." />
+  <link rel="canonical" href="https://dbdeck.vinrul.my.id/" />
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+
+  <!-- Open Graph / Social Share -->
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://dbdeck.vinrul.my.id/" />
+  <meta property="og:title" content="DBDeck — Native Database Manager for Tablet, Mobile & Desktop" />
+  <meta property="og:description" content="7 native Rust database drivers, pure-Rust SSH tunneling, OS Keychain vault, smart SQL/NoSQL editor, ER diagrams, and zero WebView overhead." />
+  <meta property="og:image" content="https://dbdeck.vinrul.my.id/assets/og-banner.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="DBDeck — Native Database Manager" />
+  <meta name="twitter:description" content="PostgreSQL, MySQL, MariaDB, SQLite, DuckDB, MongoDB & Redis on Windows, macOS, Linux, Android, and iOS/iPadOS." />
+  <meta name="twitter:image" content="https://dbdeck.vinrul.my.id/assets/og-banner.png" />
+
+  <link rel="stylesheet" href="styles.css" />
+  <script>
+    (function () {
+      var saved = localStorage.getItem('dbdeck-web-theme');
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      if (saved === 'dark' || (!saved && prefersDark)) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
+</head>
+<body>
+  <!-- ==================== NAVBAR ==================== -->
+  <nav class="navbar">
+    <div class="container navbar-inner">
+      <a href="#" class="brand">
+        <img src="assets/dbdeck-mark.png" alt="DBDeck Logo" width="32" height="32" />
+        <span>DBDeck</span>
+        <span class="brand-badge">v1.0</span>
+      </a>
+
+      <div class="nav-links">
+        <a href="#engines">Engines</a>
+        <a href="#features">Features</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#download">Download</a>
+        <a href="privacy/">Privacy</a>
+      </div>
+
+      <div class="nav-actions">
+        <a href="https://github.com/vinrul/dbdeck" target="_blank" rel="noopener noreferrer" class="icon-btn" aria-label="GitHub Repository" title="GitHub">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.16-.02-2.1-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
+          </svg>
+        </a>
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle Light/Dark Mode" title="Toggle theme">
+          <svg id="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <svg id="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+        </button>
+        <a href="#download" class="btn btn-primary btn-sm">Download</a>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ==================== HERO ==================== -->
+  <header class="hero">
+    <div class="container">
+      <div class="hero-center">
+        <div class="hero-pill">
+          <span class="hero-pill-dot"></span>
+          <span>Rust Core + Native GPU UI &middot; Zero WebView &middot; Open Source</span>
+        </div>
+
+        <h1>
+          The modern database manager for
+          <span class="gradient-text">Tablet, Mobile &amp; Desktop</span>
+        </h1>
+
+        <p class="hero-subtitle">
+          Query, edit, design, and administer PostgreSQL, MySQL, MariaDB, SQLite, DuckDB, MongoDB, and Redis with pure-Rust SSH tunneling, OS Keychain security, and spreadsheet-grade productivity.
+        </p>
+
+        <div class="hero-cta">
+          <a href="#download" class="btn btn-primary btn-lg">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            Download DBDeck
+          </a>
+          <a href="https://github.com/vinrul/dbdeck" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.16-.02-2.1-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
+            </svg>
+            Star on GitHub
+          </a>
+        </div>
+
+        <div class="hero-platforms">
+          <span>Windows</span> &middot;
+          <span>macOS</span> &middot;
+          <span>Linux</span> &middot;
+          <span>Android Phone &amp; Tablet</span> &middot;
+          <span>iPhone &amp; iPadOS</span>
+        </div>
+      </div>
+
+      <div class="hero-showcase">
+        <div class="tablet-frame">
+          <img id="hero-tablet-img" src="assets/shots/tablet-workspace-light.png" alt="DBDeck Tablet & Desktop Workspace" />
+        </div>
+        <div class="phone-overlay">
+          <img src="assets/shots/phone-sql-dark.png" alt="DBDeck Mobile Dark Mode SQL Editor" />
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== 7 NATIVE ENGINES ==================== -->
+  <section id="engines" class="engines-section">
+    <div class="container">
+      <div class="section-header" style="margin-bottom: 32px;">
+        <span class="section-eyebrow">7 Native Rust Drivers</span>
+        <h2>One workspace for SQL, OLAP &amp; NoSQL</h2>
+        <p>Every driver is compiled natively into DBDeck's Rust core — zero external client libraries required.</p>
+      </div>
+
+      <div class="engines-grid">
+        <div class="engine-card">
+          <div class="engine-dot" style="background:#e8f0fe;color:#1d4ed8;">PG</div>
+          <h3>PostgreSQL</h3>
+          <span>Relational &middot; Port 5432</span>
+        </div>
+        <div class="engine-card">
+          <div class="engine-dot" style="background:#e0f2fe;color:#0369a1;">MY</div>
+          <h3>MySQL</h3>
+          <span>Relational &middot; Port 3306</span>
+        </div>
+        <div class="engine-card">
+          <div class="engine-dot" style="background:#fef3c7;color:#92400e;">MA</div>
+          <h3>MariaDB</h3>
+          <span>Relational &middot; Port 3306</span>
+        </div>
+        <div class="engine-card">
+          <div class="engine-dot" style="background:#dbeafe;color:#1e40af;">SQ</div>
+          <h3>SQLite</h3>
+          <span>Local File / :memory:</span>
+        </div>
+        <div class="engine-card">
+          <div class="engine-dot" style="background:#fef9c3;color:#854d0e;">DK</div>
+          <h3>DuckDB</h3>
+          <span>Embedded OLAP Engine</span>
+        </div>
+        <div class="engine-card">
+          <div class="engine-dot" style="background:#dcfce7;color:#166534;">MG</div>
+          <h3>MongoDB</h3>
+          <span>Document &amp; Aggregation</span>
+        </div>
+        <div class="engine-card">
+          <div class="engine-dot" style="background:#fee2e2;color:#b91c1c;">RD</div>
+          <h3>Redis</h3>
+          <span>Keyspace &amp; CLI</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== FEATURES ==================== -->
+  <section id="features">
+    <div class="container">
+      <div class="section-header">
+        <span class="section-eyebrow">Built for Real Work</span>
+        <h2>Everything you expect from a pro DB client — native everywhere</h2>
+        <p>Engineered for touchscreens and keyboards alike, with production guardrails baked straight into the Rust core.</p>
+      </div>
+
+      <div class="features-grid">
+        <article class="feature-card">
+          <div class="feature-icon">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+          </div>
+          <h3>Rust Core + GPU Native UI</h3>
+          <p>Zero Electron or WebView overhead. Rendered natively via Metal on iPadOS/macOS, Vulkan on Android, and native GPU pipelines on Windows &amp; Linux.</p>
+          <div class="feature-tags"><span>Rust FFI</span><span>Impeller GPU</span><span>Light &amp; Dark</span></div>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+          </div>
+          <h3>Pure-Rust SSH Tunnel &amp; Paste URL</h3>
+          <p>Connect through bastion hosts with password or PEM private keys, keepalive, and SHA-256 fingerprint checks. Paste any <code>postgres://</code> or <code>mongodb+srv://</code> URI to auto-fill instantly.</p>
+          <div class="feature-tags"><span>russh</span><span>PEM Keys</span><span>1-Tap URI</span></div>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+          </div>
+          <h3>Smart SQL/NoSQL Editor</h3>
+          <p>Dialect-aware syntax highlighting, schema-aware autocomplete, 1-tap SQL/JSON Formatter, Cancel Running Query, parameterized queries (<code>:param</code>), Snippets, and Persistent History.</p>
+          <div class="feature-tags"><span>Ctrl+Space</span><span>Ctrl+Shift+F</span><span>Stop Query</span></div>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+          </div>
+          <h3>Production Safety Guardrails</h3>
+          <p>Switch live between <strong>Read</strong>, <strong>Read-Write</strong>, and <strong>Full</strong> access modes with automatic Production idle downgrade, Dry-Run previews, Visual EXPLAIN, and destructive SQL warnings.</p>
+          <div class="feature-tags"><span>Read-Only Lock</span><span>Dry-Run</span><span>EXPLAIN</span></div>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="3" y1="15" x2="21" y2="15"></line><line x1="9" y1="3" x2="9" y2="21"></line></svg>
+          </div>
+          <h3>Spreadsheet Grid &amp; Staged Editing</h3>
+          <p>Inline editing for tables and custom queries, staged diffs with Undo/Redo, SQL diff review, bulk actions, Foreign Key jump-to-row, JSON Cell Inspector, Column Stats, and Quick Charts.</p>
+          <div class="feature-tags"><span>Staged Diffs</span><span>JSON Tree</span><span>Charts</span></div>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
+          </div>
+          <h3>Visual ER Diagram &amp; Full DDL</h3>
+          <p>Create, alter, and drop tables, columns, indexes, foreign keys, constraints, triggers, views, enums, sequences, and partitions. Inspect relationships on an interactive zoomable ER canvas.</p>
+          <div class="feature-tags"><span>ER Canvas</span><span>DDL Log</span><span>Partitions</span></div>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+          </div>
+          <h3>Pinned Transactions &amp; Auto-Reconnect</h3>
+          <p>Run <code>BEGIN</code> with isolation levels, <code>SAVEPOINT</code>, <code>COMMIT</code>, and <code>ROLLBACK</code> on a dedicated session per tab. Automatic health check &amp; seamless reconnect after mobile sleep.</p>
+          <div class="feature-tags"><span>Savepoints</span><span>Auto-Reconnect</span><span>Backup .sql.gz</span></div>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path></svg>
+          </div>
+          <h3>Privacy-First &amp; OS Keychain Vault</h3>
+          <p>Passwords and SSH keys are encrypted via Android Keystore, Apple Keychain, Windows DPAPI, and Linux libsecret. Zero tracking, zero telemetry, zero ads — connects directly to your servers.</p>
+          <div class="feature-tags"><span>Keychain</span><span>Keystore</span><span>No Tracking</span></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SCREENSHOT GALLERY ==================== -->
+  <section id="screenshots" class="gallery-section">
+    <div class="container">
+      <div class="section-header">
+        <span class="section-eyebrow">Real App Preview</span>
+        <h2>Designed for clarity on every screen size</h2>
+        <p>Adaptive 3-zone layout for desktops and tablets, plus a focused compact experience for smartphones.</p>
+      </div>
+
+      <div class="gallery-tabs" role="tablist">
+        <button class="gallery-tab active" type="button" data-shot="assets/shots/tablet-workspace-light.png" data-phone="false" data-caption="3-Zone Tablet & Desktop Workspace with Data Grid, Schema Sidebar, and JSON Tree Cell Inspector (Light Mode)">Workspace &amp; Inspector</button>
+        <button class="gallery-tab" type="button" data-shot="assets/shots/tablet-sql-dark.png" data-phone="false" data-caption="Dark Mode SQL Editor with syntax highlighting, active pinned transaction bar (Savepoint / Commit / Rollback), and JOIN results">Dark Mode &amp; Transactions</button>
+        <button class="gallery-tab" type="button" data-shot="assets/shots/tablet-er-diagram.png" data-phone="false" data-caption="Interactive Visual ER Diagram showing tables, primary keys, and foreign-key N : 1 relationships">Visual ER Diagram</button>
+        <button class="gallery-tab" type="button" data-shot="assets/shots/tablet-structure.png" data-phone="false" data-caption="Full Table Structure & DDL Designer for Columns, Indexes, Foreign Keys, Constraints, and Triggers">Schema Designer</button>
+        <button class="gallery-tab" type="button" data-shot="assets/shots/phone-sql-dark.png" data-phone="true" data-caption="Compact Smartphone UI with touch SQL accessory bar, syntax highlighting, and scrollable query results">Mobile Phone UI</button>
+      </div>
+
+      <div class="gallery-stage">
+        <img id="gallery-img" src="assets/shots/tablet-workspace-light.png" alt="DBDeck Screenshot Preview" />
+        <p id="gallery-caption" class="gallery-caption">3-Zone Tablet &amp; Desktop Workspace with Data Grid, Schema Sidebar, and JSON Tree Cell Inspector (Light Mode)</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== DOWNLOAD HUB ==================== -->
+  <section id="download">
+    <div class="container">
+      <div class="section-header">
+        <span class="section-eyebrow">Download DBDeck v1.0</span>
+        <h2>Available across Desktop, Tablet &amp; Mobile</h2>
+        <p>Pick your platform below. Includes an offline Demo SQLite workspace so you can explore right after install.</p>
+      </div>
+
+      <!-- DESKTOP DOWNLOADS -->
+      <p class="download-group-title">Desktop Releases</p>
+      <div class="download-grid-desktop">
+        <!-- WINDOWS -->
+        <div class="download-card" data-os="windows">
+          <div class="download-head">
+            <div class="os-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M2 3.5 10.8 2.3v8.8H2V3.5zm9.9-1.3L22 1v10.1H11.9V2.2zM2 12.1h8.8v8.8L2 19.7v-7.6zm9.9 0H22v10.1l-10.1-1.2v-8.9z"/></svg>
+            </div>
+            <div>
+              <h3>Windows</h3>
+              <p>Windows 10 / 11 (x64)</p>
+            </div>
+          </div>
+          <p class="download-desc">Native desktop build with bundled <code>dbdeck_ffi.dll</code> and Windows DPAPI credential encryption.</p>
+          <div class="download-buttons">
+            <!-- DUMMY URL: Ganti dengan link release GitHub asli Anda -->
+            <a href="https://github.com/vinrul/dbdeck/releases/download/v1.0.0/DBDeck-windows-x64-v1.0.0-setup.exe" class="btn btn-primary btn-sm" data-placeholder-link="true">Installer (.exe)</a>
+            <a href="https://github.com/vinrul/dbdeck/releases/download/v1.0.0/DBDeck-windows-x64-v1.0.0-portable.zip" class="btn btn-secondary btn-sm" data-placeholder-link="true">Portable (.zip)</a>
+          </div>
+        </div>
+
+        <!-- MACOS -->
+        <div class="download-card" data-os="macos">
+          <div class="download-head">
+            <div class="os-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.78-.96 2.84 1.04.08 2.09-.52 2.72-1.3Z"/></svg>
+            </div>
+            <div>
+              <h3>macOS</h3>
+              <p>Apple Silicon &amp; Intel (Universal)</p>
+            </div>
+          </div>
+          <p class="download-desc">Metal GPU rendering with native Apple Keychain vault integration and universal arm64 + x64 binary.</p>
+          <div class="download-buttons">
+            <!-- DUMMY URL: Ganti dengan link release GitHub asli Anda -->
+            <a href="https://github.com/vinrul/dbdeck/releases/download/v1.0.0/DBDeck-macos-universal-v1.0.0.dmg" class="btn btn-primary btn-sm" data-placeholder-link="true">Universal (.dmg)</a>
+            <a href="https://github.com/vinrul/dbdeck/releases/download/v1.0.0/DBDeck-macos-universal-v1.0.0.app.zip" class="btn btn-secondary btn-sm" data-placeholder-link="true">App Archive (.zip)</a>
+          </div>
+        </div>
+
+        <!-- LINUX -->
+        <div class="download-card" data-os="linux">
+          <div class="download-head">
+            <div class="os-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+            </div>
+            <div>
+              <h3>Linux</h3>
+              <p>Ubuntu / Debian / Any Distro (x64)</p>
+            </div>
+          </div>
+          <p class="download-desc">Zero external DB library dependencies with GNOME Keyring / Secret Service (<code>libsecret</code>) support.</p>
+          <div class="download-buttons">
+            <!-- DUMMY URL: Ganti dengan link release GitHub asli Anda -->
+            <a href="https://github.com/vinrul/dbdeck/releases/download/v1.0.0/DBDeck-linux-x64-v1.0.0.AppImage" class="btn btn-primary btn-sm" data-placeholder-link="true">AppImage</a>
+            <a href="https://github.com/vinrul/dbdeck/releases/download/v1.0.0/dbdeck_1.0.0_amd64.deb" class="btn btn-secondary btn-sm" data-placeholder-link="true">.deb</a>
+            <a href="https://github.com/vinrul/dbdeck/releases/download/v1.0.0/DBDeck-linux-x64-v1.0.0.tar.gz" class="btn btn-secondary btn-sm" data-placeholder-link="true">.tar.gz</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- MOBILE & TABLET STORES -->
+      <p class="download-group-title">Mobile &amp; Tablet Stores</p>
+      <div class="download-grid-mobile">
+        <!-- GOOGLE PLAY STORE -->
+        <div class="download-card" data-os="android">
+          <div class="download-head">
+            <div class="os-icon" style="background:var(--success-soft);color:var(--success);">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M3.6 2.4c-.3.3-.5.8-.5 1.4v16.4c0 .6.2 1.1.5 1.4l.1.1 9.2-9.2v-.2L3.7 2.3l-.1.1zm12.3 12.7-3.1-3.1v-.2l3.1-3.1.1.1 3.7 2.1c1.1.6 1.1 1.6 0 2.2l-3.7 2.1-.1-.1zM12.8 12l-9.1 9.1c.3.4.9.4 1.6 0l10.6-6L12.8 12zm0 0 3.1-3.1-10.6-6c-.7-.4-1.3-.3-1.6 0L12.8 12z"/></svg>
+            </div>
+            <div>
+              <h3>Android Phone &amp; Tablet</h3>
+              <p>Android 7.0+ (API 24) &middot; Keystore Vault</p>
+            </div>
+          </div>
+          <p class="download-desc">Adaptive 3-zone tablet layout and compact phone workspace powered by Vulkan GPU rendering.</p>
+          <div class="download-buttons">
+            <!-- DUMMY URL: Ganti dengan link Play Store aktif setelah publish -->
+            <a href="https://play.google.com/store/apps/details?id=com.dbdeck.dbdeck" target="_blank" rel="noopener noreferrer" class="store-badge-btn" data-placeholder-link="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M3.6 2.4c-.3.3-.5.8-.5 1.4v16.4c0 .6.2 1.1.5 1.4l.1.1 9.2-9.2v-.2L3.7 2.3l-.1.1zm12.3 12.7-3.1-3.1v-.2l3.1-3.1.1.1 3.7 2.1c1.1.6 1.1 1.6 0 2.2l-3.7 2.1-.1-.1zM12.8 12l-9.1 9.1c.3.4.9.4 1.6 0l10.6-6L12.8 12zm0 0 3.1-3.1-10.6-6c-.7-.4-1.3-.3-1.6 0L12.8 12z"/></svg>
+              <span class="store-badge-text">
+                <small>GET IT ON</small>
+                <strong>Google Play</strong>
+              </span>
+            </a>
+            <a href="https://github.com/vinrul/dbdeck/releases/download/v1.0.0/DBDeck-android-tablet-arm64-v1.0.0.apk" class="btn btn-secondary btn-sm" data-placeholder-link="true">Direct APK</a>
+          </div>
+        </div>
+
+        <!-- APPLE APP STORE -->
+        <div class="download-card" data-os="ios">
+          <div class="download-head">
+            <div class="os-icon" style="background:var(--accent-soft);color:var(--accent);">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.78-.96 2.84 1.04.08 2.09-.52 2.72-1.3Z"/></svg>
+            </div>
+            <div>
+              <h3>iPhone &amp; iPadOS</h3>
+              <p>iOS 15.0+ &middot; Apple Keychain</p>
+            </div>
+          </div>
+          <p class="download-desc">Full iPad landscape multitasking &amp; Magic Keyboard shortcuts with native Metal rendering.</p>
+          <div class="download-buttons">
+            <!-- DUMMY URL: Ganti id0000000000 dengan App Store ID resmi dari App Store Connect -->
+            <a href="https://apps.apple.com/app/dbdeck-database-manager/id0000000000" target="_blank" rel="noopener noreferrer" class="store-badge-btn" data-placeholder-link="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.78-.96 2.84 1.04.08 2.09-.52 2.72-1.3Z"/></svg>
+              <span class="store-badge-text">
+                <small>Download on the</small>
+                <strong>App Store</strong>
+              </span>
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="dummy-notice">
+        Looking for checksums, release notes, or source builds? Visit
+        <a href="https://github.com/vinrul/dbdeck/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>
+        at <code>github.com/vinrul/dbdeck</code>.
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== OPEN SOURCE BANNER ==================== -->
+  <section style="padding-top: 12px;">
+    <div class="container">
+      <div class="oss-banner">
+        <div>
+          <h2>Open Source. Modular. Built in Rust &amp; Flutter.</h2>
+          <p>Explore the codebase, add a new database driver via <code>DriverRegistry</code>, report bugs, or contribute features on GitHub.</p>
+        </div>
+        <div class="oss-actions">
+          <a href="https://github.com/vinrul/dbdeck" target="_blank" rel="noopener noreferrer" class="btn btn-white btn-lg">View on GitHub</a>
+          <a href="https://github.com/vinrul/dbdeck/issues" target="_blank" rel="noopener noreferrer" class="btn btn-ghost-dark btn-lg">Support &amp; Issues</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== FOOTER ==================== -->
+  <footer>
+    <div class="container footer-inner">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <img src="assets/dbdeck-mark.png" alt="DBDeck" width="22" height="22" style="border-radius:5px;" />
+        <span>&copy; 2026 DBDeck &middot; <a href="https://dbdeck.vinrul.my.id" style="color:var(--text-secondary);">dbdeck.vinrul.my.id</a></span>
+      </div>
+      <div class="footer-links">
+        <a href="#features">Features</a>
+        <a href="#download">Download</a>
+        <a href="privacy/">Privacy Policy</a>
+        <a href="https://github.com/vinrul/dbdeck" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/vinrul/dbdeck/issues" target="_blank" rel="noopener noreferrer">Support</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      // 1. Theme toggle & synced hero tablet image (Light <-> Dark)
+      var root = document.documentElement;
+      var btn = document.getElementById('theme-toggle');
+      var iconMoon = document.getElementById('icon-moon');
+      var iconSun = document.getElementById('icon-sun');
+      var heroTabletImg = document.getElementById('hero-tablet-img');
+
+      function syncThemeUI() {
+        var isDark = root.getAttribute('data-theme') === 'dark';
+        iconMoon.style.display = isDark ? 'none' : 'block';
+        iconSun.style.display = isDark ? 'block' : 'none';
+        if (heroTabletImg) {
+          heroTabletImg.src = isDark
+            ? 'assets/shots/tablet-sql-dark.png'
+            : 'assets/shots/tablet-workspace-light.png';
+        }
+      }
+
+      syncThemeUI();
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        if (next === 'dark') {
+          root.setAttribute('data-theme', 'dark');
+        } else {
+          root.removeAttribute('data-theme');
+        }
+        localStorage.setItem('dbdeck-web-theme', next);
+        syncThemeUI();
+      });
+
+      // 2. Interactive screenshot gallery tabs
+      var tabs = document.querySelectorAll('.gallery-tab');
+      var galleryImg = document.getElementById('gallery-img');
+      var galleryCaption = document.getElementById('gallery-caption');
+
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          tabs.forEach(function (t) { t.classList.remove('active'); });
+          tab.classList.add('active');
+          galleryImg.src = tab.getAttribute('data-shot');
+          galleryImg.classList.toggle('phone-shot', tab.getAttribute('data-phone') === 'true');
+          galleryCaption.textContent = tab.getAttribute('data-caption');
+        });
+      });
+
+      // 3. Detect visitor OS and subtly highlight matching download card
+      var ua = navigator.userAgent || '';
+      var detectedOs = null;
+      if (/Android/i.test(ua)) detectedOs = 'android';
+      else if (/iPhone|iPad|iPod/i.test(ua)) detectedOs = 'ios';
+      else if (/Win/i.test(ua)) detectedOs = 'windows';
+      else if (/Mac/i.test(ua)) detectedOs = 'macos';
+      else if (/Linux/i.test(ua)) detectedOs = 'linux';
+
+      if (detectedOs) {
+        var card = document.querySelector('.download-card[data-os="' + detectedOs + '"]');
+        if (card) {
+          card.classList.add('recommended');
+          var badge = document.createElement('span');
+          badge.className = 'recommended-pill';
+          badge.textContent = 'For your device';
+          card.appendChild(badge);
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
