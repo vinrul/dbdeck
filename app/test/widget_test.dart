@@ -66,6 +66,9 @@ class _FakeBackend implements DbDeckBackend {
   Future<int> pingSession(String sessionId) async => 4;
 
   @override
+  Future<void> cancelQuery(String sessionId) async {}
+
+  @override
   Future<DbAccessMode> setSessionAccessMode({
     required String sessionId,
     required DbAccessMode mode,
@@ -1110,7 +1113,19 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Loaded from bastion_ed25519.pem'), findsOneWidget);
+      // Private key content stays masked by default to prevent shoulder-surfing
+      expect(find.byKey(const Key('ssh_key_masked_card')), findsOneWidget);
+      expect(find.textContaining('DEMO_KEY'), findsNothing);
+
+      // Explicitly revealing the private key shows PEM content, and hiding masks it again
+      await tester.tap(find.byKey(const Key('ssh_key_visibility_toggle')));
+      await tester.pumpAndSettle();
       expect(find.textContaining('DEMO_KEY'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('ssh_key_visibility_toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ssh_key_masked_card')), findsOneWidget);
+      expect(find.textContaining('DEMO_KEY'), findsNothing);
 
       await tester.drag(dialogScroll, const Offset(0, -220));
       await tester.pumpAndSettle();

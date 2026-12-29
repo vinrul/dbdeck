@@ -18,6 +18,10 @@ class ConnectionStore {
   static const _defaultPageSizeKey = 'dbdeck.default_page_size.v1';
   static const _tablePageSizesKey = 'dbdeck.table_page_sizes.v1';
   static const _savedQueriesKey = 'dbdeck.saved_queries.v1';
+  static const _queryHistoryKey = 'dbdeck.query_history.v1';
+  static const _editorFontSizeKey = 'dbdeck.editor_font_size.v1';
+  static const _queryRowLimitKey = 'dbdeck.query_row_limit.v1';
+  static const _defaultAutoDowngradeKey = 'dbdeck.default_auto_downgrade_mins.v1';
 
   final SecretVault _vault;
 
@@ -110,6 +114,44 @@ class ConnectionStore {
     await prefs.setString(_tablePageSizesKey, jsonEncode(current));
   }
 
+  Future<void> clearTablePageSizes() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_tablePageSizesKey);
+  }
+
+  Future<double> loadEditorFontSize() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getDouble(_editorFontSizeKey) ?? 13.5;
+  }
+
+  Future<void> saveEditorFontSize(double size) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_editorFontSizeKey, size);
+  }
+
+  Future<int> loadDefaultQueryRowLimit() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_queryRowLimitKey) ?? 500;
+  }
+
+  Future<void> saveDefaultQueryRowLimit(int limit) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_queryRowLimitKey, limit);
+  }
+
+  /// Returns `null` when explicitly disabled (`0`), or default `15` minutes if unset.
+  Future<int?> loadDefaultAutoDowngradeMinutes() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!prefs.containsKey(_defaultAutoDowngradeKey)) return 15;
+    final val = prefs.getInt(_defaultAutoDowngradeKey) ?? 0;
+    return val <= 0 ? null : val;
+  }
+
+  Future<void> saveDefaultAutoDowngradeMinutes(int? minutes) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_defaultAutoDowngradeKey, minutes ?? 0);
+  }
+
   Future<List<SavedQueryModel>> loadSavedQueries() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_savedQueriesKey);
@@ -130,6 +172,30 @@ class ConnectionStore {
     await prefs.setString(
       _savedQueriesKey,
       jsonEncode(queries.map((q) => q.toJson()).toList()),
+    );
+  }
+
+  Future<List<QueryHistoryEntry>> loadQueryHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_queryHistoryKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(QueryHistoryEntry.fromJson)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveQueryHistory(List<QueryHistoryEntry> entries) async {
+    final prefs = await SharedPreferences.getInstance();
+    final capped = entries.length > 200 ? entries.sublist(0, 200) : entries;
+    await prefs.setString(
+      _queryHistoryKey,
+      jsonEncode(capped.map((e) => e.toJson()).toList()),
     );
   }
 

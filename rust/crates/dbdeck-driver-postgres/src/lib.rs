@@ -78,7 +78,8 @@ impl DatabaseDriver for PostgresDriver {
             }
         }
 
-        let client = connect_with_ssl_mode(&pg_cfg, config.ssl_mode).await?;
+        let (client, used_tls) = connect_with_ssl_mode(&pg_cfg, config.ssl_mode).await?;
+        let cancel_token = client.cancel_token();
 
         if config.access_mode == AccessMode::Read {
             // Defense-in-depth: also enforce read-only transactions at the PostgreSQL session level.
@@ -92,6 +93,8 @@ impl DatabaseDriver for PostgresDriver {
 
         Ok(Box::new(PostgresSession {
             client: Arc::new(AsyncMutex::new(Some(client))),
+            cancel_token,
+            used_tls,
             tx_status: Arc::new(Mutex::new(TransactionStatus::inactive())),
             access_mode: Arc::new(Mutex::new(config.access_mode)),
             capabilities: self.capabilities(),
@@ -99,17 +102,17 @@ impl DatabaseDriver for PostgresDriver {
     }
 }
 
-async fn connect_with_ssl_mode(pg_cfg: &Config, ssl_mode: SslMode) -> DbResult<Client> {
+async fn connect_with_ssl_mode(pg_cfg: &Config, ssl_mode: SslMode) -> DbResult<(Client, bool)> {
     match ssl_mode {
-        SslMode::Disable => connect_plain(pg_cfg).await,
+        SslMode::Disable => Ok((connect_plain(pg_cfg).await?, false)),
         SslMode::Prefer => match connect_tls(pg_cfg).await {
-            Ok(client) => Ok(client),
+            Ok(client) => Ok((client, true)),
             Err(tls_err) => {
                 tracing::debug!(error = %tls_err, "PostgreSQL TLS preferred failed, falling back to plain TCP");
-                connect_plain(pg_cfg).await
+                Ok((connect_plain(pg_cfg).await?, false))
             }
         },
-        SslMode::Require | SslMode::VerifyFull => connect_tls(pg_cfg).await,
+        SslMode::Require | SslMode::VerifyFull => Ok((connect_tls(pg_cfg).await?, true)),
     }
 }
 
@@ -127,7 +130,7 @@ async fn connect_plain(pg_cfg: &Config) -> DbResult<Client> {
     Ok(client)
 }
 
-async fn connect_tls(pg_cfg: &Config) -> DbResult<Client> {
+fn build_rustls_connect() -> DbResult<tokio_postgres_rustls::MakeRustlsConnect> {
     let mut root_store = rustls::RootCertStore::empty();
     root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
 
@@ -140,7 +143,11 @@ async fn connect_tls(pg_cfg: &Config) -> DbResult<Client> {
     .with_root_certificates(root_store)
     .with_no_client_auth();
 
-    let tls = tokio_postgres_rustls::MakeRustlsConnect::new(tls_cfg);
+    Ok(tokio_postgres_rustls::MakeRustlsConnect::new(tls_cfg))
+}
+
+async fn connect_tls(pg_cfg: &Config) -> DbResult<Client> {
+    let tls = build_rustls_connect()?;
     let (client, connection) = pg_cfg
         .connect(tls)
         .await
@@ -156,6 +163,8 @@ async fn connect_tls(pg_cfg: &Config) -> DbResult<Client> {
 
 struct PostgresSession {
     client: Arc<AsyncMutex<Option<Client>>>,
+    cancel_token: tokio_postgres::CancelToken,
+    used_tls: bool,
     tx_status: Arc<Mutex<TransactionStatus>>,
     access_mode: Arc<Mutex<AccessMode>>,
     capabilities: DriverCapabilities,
@@ -1043,6 +1052,22 @@ impl DatabaseSession for PostgresSession {
             .lock()
             .map(|g| g.clone())
             .unwrap_or_else(|_| TransactionStatus::inactive())
+    }
+
+    async fn cancel_query(&self) -> DbResult<()> {
+        if self.used_tls {
+            let tls = build_rustls_connect()?;
+            self.cancel_token
+                .cancel_query(tls)
+                .await
+                .map_err(map_pg_error)?;
+        } else {
+            self.cancel_token
+                .cancel_query(NoTls)
+                .await
+                .map_err(map_pg_error)?;
+        }
+        Ok(())
     }
 
     async fn close(&self) -> DbResult<()> {

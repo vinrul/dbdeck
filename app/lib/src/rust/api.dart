@@ -83,6 +83,9 @@ Future<QueryResultDto> executeQuery({
   maxRows: maxRows,
 );
 
+Future<void> cancelQuery({required String sessionId}) =>
+    RustLib.instance.api.crateApiCancelQuery(sessionId: sessionId);
+
 Future<TransactionStatusDto> beginTransaction({
   required String sessionId,
   required IsolationLevelDto isolation,

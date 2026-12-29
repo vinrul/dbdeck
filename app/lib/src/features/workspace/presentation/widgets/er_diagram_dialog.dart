@@ -623,12 +623,13 @@ class _ErConnectionsPainter extends CustomPainter {
       canvas.drawCircle(start, 4.0, fillPaint);
       canvas.drawCircle(end, 4.5, fillPaint);
 
-      // Draw small centered badge ("N → 1")
+      // Draw small centered badge ("N : 1")
       final mid = Offset((start.dx + end.dx) / 2, (start.dy + end.dy) / 2);
       final tp = TextPainter(
         text: TextSpan(
-          text: 'N → 1',
+          text: 'N : 1',
           style: TextStyle(
+            fontFamily: DbDeckTheme.uiFontFamily,
             fontSize: 9.5,
             fontWeight: FontWeight.w700,
             color: active ? accentColor : labelFg,

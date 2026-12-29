@@ -63,6 +63,9 @@ class _EditableQueryFakeBackend implements DbDeckBackend {
   Future<void> initialize() async {}
 
   @override
+  Future<void> cancelQuery(String sessionId) async {}
+
+  @override
   Future<ActiveSessionModel> connectDemoSqlite() async => connectDatabase(
     ConnectionProfile(
       id: 'demo_1',

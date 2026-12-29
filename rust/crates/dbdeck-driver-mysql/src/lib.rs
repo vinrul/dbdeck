@@ -50,7 +50,7 @@ impl DatabaseDriver for MysqlDriver {
             supports_explain: true,
             supports_ssh_tunnel: true,
             supports_tls: true,
-            supports_cancel: false,
+            supports_cancel: true,
             supports_foreign_keys: true,
             supports_triggers: true,
             supports_partitions: true,
@@ -83,9 +83,10 @@ impl DatabaseDriver for MysqlDriver {
             }
         }
 
-        let mut conn = Conn::new(opts)
+        let mut conn = Conn::new(opts.clone())
             .await
             .map_err(|e| DbError::ConnectionFailed(format!("{} connect failed: {e}", self.kind.display_name())))?;
+        let connection_id = conn.id();
 
         if config.access_mode == AccessMode::Read {
             // Defense-in-depth: also instruct MySQL/MariaDB to run transactions read-only.
@@ -95,6 +96,8 @@ impl DatabaseDriver for MysqlDriver {
         Ok(Box::new(MysqlSession {
             kind: self.kind,
             default_db: config.database.clone(),
+            opts,
+            connection_id,
             conn: Arc::new(AsyncMutex::new(Some(conn))),
             tx_status: Arc::new(Mutex::new(TransactionStatus::inactive())),
             access_mode: Arc::new(Mutex::new(config.access_mode)),
@@ -106,6 +109,8 @@ impl DatabaseDriver for MysqlDriver {
 struct MysqlSession {
     kind: EngineKind,
     default_db: Option<String>,
+    opts: OptsBuilder,
+    connection_id: u32,
     conn: Arc<AsyncMutex<Option<Conn>>>,
     tx_status: Arc<Mutex<TransactionStatus>>,
     access_mode: Arc<Mutex<AccessMode>>,
@@ -738,6 +743,18 @@ impl DatabaseSession for MysqlSession {
             .lock()
             .map(|g| g.clone())
             .unwrap_or_else(|_| TransactionStatus::inactive())
+    }
+
+    async fn cancel_query(&self) -> DbResult<()> {
+        let mut killer = Conn::new(self.opts.clone())
+            .await
+            .map_err(|e| DbError::ConnectionFailed(format!("Cancel helper connect failed: {e}")))?;
+        let kill_res = killer
+            .query_drop(format!("KILL QUERY {}", self.connection_id))
+            .await;
+        let _ = killer.disconnect().await;
+        kill_res.map_err(|e| DbError::query(format!("Failed to cancel query: {e}")))?;
+        Ok(())
     }
 
     async fn close(&self) -> DbResult<()> {

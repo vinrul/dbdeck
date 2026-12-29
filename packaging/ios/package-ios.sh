@@ -109,7 +109,7 @@ cat > "${FRAMEWORK_DIR}/Info.plist" <<EOF
   <key>CFBundleVersion</key>
   <string>${BUILD_NUMBER}</string>
   <key>MinimumOSVersion</key>
-  <string>13.0</string>
+  <string>${IPHONEOS_DEPLOYMENT_TARGET}</string>
   <key>CFBundleSupportedPlatforms</key>
   <array>
     <string>iPhoneOS</string>

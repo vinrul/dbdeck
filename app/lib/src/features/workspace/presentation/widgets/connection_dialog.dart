@@ -9,8 +9,135 @@ import '../../../../core/services/local_db_storage.dart';
 import '../../../../core/theme/dbdeck_theme.dart';
 import '../../../../core/widgets/db_engine_icon.dart';
 import '../../models/workspace_models.dart';
+import '../../services/connection_uri_parser.dart';
+
+part 'connection_dialog_engine_picker.dart';
+part 'connection_dialog_local_storage.dart';
 
 enum _LocalDbMode { createNew, openExisting, inMemory }
+
+class _PasteConnectionUrlDialog extends StatefulWidget {
+  const _PasteConnectionUrlDialog();
+
+  @override
+  State<_PasteConnectionUrlDialog> createState() =>
+      _PasteConnectionUrlDialogState();
+}
+
+class _PasteConnectionUrlDialogState extends State<_PasteConnectionUrlDialog> {
+  final TextEditingController _uriCtrl = TextEditingController();
+  String? _parseError;
+
+  @override
+  void initState() {
+    super.initState();
+    Clipboard.getData(Clipboard.kTextPlain)
+        .then((clip) {
+          if (!mounted || _uriCtrl.text.isNotEmpty) return;
+          final clipText = clip?.text?.trim() ?? '';
+          if (clipText.contains('://') &&
+              RegExp(
+                r'^(postgres|postgresql|pg|mysql|mysql2|mariadb|mongodb|mongodb\+srv|mongo|redis|rediss|sqlite|sqlite3|duckdb)://',
+                caseSensitive: false,
+              ).hasMatch(clipText)) {
+            _uriCtrl.text = clipText;
+          }
+        })
+        .catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    _uriCtrl.dispose();
+    super.dispose();
+  }
+
+  void _apply() {
+    try {
+      final res = ConnectionUriParser.parse(_uriCtrl.text);
+      Navigator.of(context).pop(res);
+    } on FormatException catch (e) {
+      setState(() => _parseError = e.message);
+    } catch (e) {
+      setState(() => _parseError = e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Row(
+        children: [
+          Icon(Icons.link_rounded, size: 20),
+          SizedBox(width: 8),
+          Text('Import from Connection URL'),
+        ],
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Paste a PostgreSQL, MySQL, MariaDB, MongoDB, Redis, SQLite, or DuckDB connection string to auto-fill all fields.',
+                style: TextStyle(fontSize: 12.5),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('paste_connection_url_field'),
+                controller: _uriCtrl,
+                autofocus: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                maxLines: 3,
+                minLines: 1,
+                style: const TextStyle(
+                  fontFamily: DbDeckTheme.monoFontFamily,
+                  fontSize: 12.5,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Connection URL',
+                  hintText:
+                      'postgres://user:pass@host:5432/mydb?sslmode=require',
+                ),
+                onChanged: (_) {
+                  if (_parseError != null) {
+                    setState(() => _parseError = null);
+                  }
+                },
+                onSubmitted: (_) => _apply(),
+              ),
+              if (_parseError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _parseError!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton.icon(
+          key: const Key('paste_connection_url_apply_btn'),
+          onPressed: _apply,
+          icon: const Icon(Icons.check_rounded, size: 17),
+          label: const Text('Apply URL'),
+        ),
+      ],
+    );
+  }
+}
 
 class PickedKeyFile {
   const PickedKeyFile({required this.fileName, required this.content});
@@ -34,6 +161,8 @@ class ConnectionDialog extends StatefulWidget {
     super.key,
     required this.onTestConnection,
     this.initialProfile,
+    this.isEditingActiveSession = false,
+    this.hasActiveTransactionOrEdits = false,
     this.onPickPrivateKeyFile,
     this.onPickSqliteFile,
     this.onPickNewDbPath,
@@ -42,6 +171,12 @@ class ConnectionDialog extends StatefulWidget {
 
   final Future<int> Function(ConnectionProfile profile) onTestConnection;
   final ConnectionProfile? initialProfile;
+
+  /// When true, the user is editing the currently connected profile.
+  final bool isEditingActiveSession;
+
+  /// Guardrail flag: disables Save & Reconnect while a transaction or staged edits are uncommitted.
+  final bool hasActiveTransactionOrEdits;
 
   /// Optional test seam for picking an SSH private key file.
   final Future<PickedKeyFile?> Function()? onPickPrivateKeyFile;
@@ -60,6 +195,7 @@ class ConnectionDialog extends StatefulWidget {
 }
 
 class _ConnectionDialogState extends State<ConnectionDialog> {
+  void _update(VoidCallback fn) => setState(fn);
   final _formKey = GlobalKey<FormState>();
 
   late DbEngineKind _engine;
@@ -81,6 +217,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
   bool _obscureDbPassword = true;
   bool _obscureSshPassword = true;
   bool _obscureSshPassphrase = true;
+  bool _obscureSshKeyPem = true;
 
   String? _loadedKeyFileName;
   String? _keyFileError;
@@ -380,6 +517,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
       setState(() {
         _sshKeyPemCtrl.text = picked!.content.trim();
         _loadedKeyFileName = picked.fileName;
+        _obscureSshKeyPem = true;
         _keyFileError = null;
       });
     } catch (e) {
@@ -403,6 +541,7 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
     setState(() {
       _sshKeyPemCtrl.text = text;
       _loadedKeyFileName = null;
+      _obscureSshKeyPem = true;
       _keyFileError = null;
     });
   }
@@ -499,6 +638,26 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
     }
   }
 
+  String _describePemKey(String pem) {
+    final trimmed = pem.trim();
+    final firstLine = trimmed.split('\n').first.toUpperCase();
+    final String kind;
+    if (firstLine.contains('OPENSSH PRIVATE KEY')) {
+      kind = 'OpenSSH Private Key';
+    } else if (firstLine.contains('RSA PRIVATE KEY')) {
+      kind = 'RSA Private Key';
+    } else if (firstLine.contains('EC PRIVATE KEY')) {
+      kind = 'EC Private Key';
+    } else if (firstLine.contains('ENCRYPTED PRIVATE KEY')) {
+      kind = 'Encrypted Private Key';
+    } else if (firstLine.contains('PRIVATE KEY')) {
+      kind = 'PEM Private Key';
+    } else {
+      kind = 'Private Key';
+    }
+    return '$kind · ${trimmed.length} chars';
+  }
+
   Widget _passwordVisibilityToggle({
     required Key buttonKey,
     required bool obscured,
@@ -513,6 +672,61 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
         size: 19,
       ),
     );
+  }
+
+  Future<void> _openPasteConnectionUrlDialog() async {
+    final parsed = await showDialog<ParsedConnectionUri>(
+      context: context,
+      builder: (_) => const _PasteConnectionUrlDialog(),
+    );
+    if (parsed == null || !mounted) return;
+    _applyParsedUri(parsed);
+  }
+
+  void _applyParsedUri(ParsedConnectionUri parsed) {
+    setState(() {
+      _engine = parsed.engine;
+      _step = 1;
+      _testMessage = 'Parsed ${parsed.engine.label} connection URL.';
+      _testSucceeded = true;
+
+      if (widget.initialProfile == null &&
+          parsed.suggestedName != null &&
+          (_nameCtrl.text.trim().isEmpty ||
+              _nameCtrl.text.trim() == 'Primary Database')) {
+        _nameCtrl.text = parsed.suggestedName!;
+      }
+
+      if (parsed.engine.isFileBased) {
+        if (parsed.isInMemory || parsed.filePath == ':memory:') {
+          _localDbMode = _LocalDbMode.inMemory;
+          _sqlitePathCtrl.text = ':memory:';
+        } else if (parsed.filePath != null && parsed.filePath!.isNotEmpty) {
+          final exists = File(parsed.filePath!).existsSync();
+          _localDbMode =
+              exists ? _LocalDbMode.openExisting : _LocalDbMode.createNew;
+          _customCreatePath = _localDbMode == _LocalDbMode.createNew;
+          _sqlitePathCtrl.text = parsed.filePath!;
+          final base = parsed.filePath!.split(RegExp(r'[\\/]')).last;
+          if (base.isNotEmpty) _newDbFileNameCtrl.text = base;
+        }
+      } else {
+        if (parsed.host != null) _hostCtrl.text = parsed.host!;
+        if (parsed.port != null) {
+          _portCtrl.text = '${parsed.port}';
+        } else if (parsed.engine.defaultPort != null) {
+          _portCtrl.text = '${parsed.engine.defaultPort}';
+        }
+        _databaseCtrl.text =
+            parsed.database ??
+            (parsed.engine == DbEngineKind.redis ? '0' : '');
+        _userCtrl.text = parsed.username ?? '';
+        _passCtrl.text = parsed.password ?? '';
+        if (parsed.sslMode != null) {
+          _sslMode = parsed.sslMode!;
+        }
+      }
+    });
   }
 
   void _selectEngine(DbEngineKind kind) {
@@ -552,495 +766,6 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
     }
   }
 
-  String _engineSubtitle(DbEngineKind kind) => switch (kind) {
-    DbEngineKind.postgres => 'Port 5432 · Relational',
-    DbEngineKind.mysql => 'Port 3306 · Relational',
-    DbEngineKind.mariaDb => 'Port 3306 · Relational',
-    DbEngineKind.sqlite => 'Local File / :memory:',
-    DbEngineKind.duckDb => 'Local File / :memory: · OLAP',
-    DbEngineKind.mongoDb => 'Port 27017 · Document',
-    DbEngineKind.redis => 'Port 6379 · Key-Value',
-  };
-
-  List<DbEngineKind> _filteredEngines() {
-    final q = _engineSearchCtrl.text.trim().toLowerCase();
-    return DbEngineKind.values.where((kind) {
-      if (_selectedCategory != null && kind.category != _selectedCategory) {
-        return false;
-      }
-      if (q.isEmpty) return true;
-      return kind.label.toLowerCase().contains(q) ||
-          kind.category.label.toLowerCase().contains(q) ||
-          _engineSubtitle(kind).toLowerCase().contains(q);
-    }).toList();
-  }
-
-  Widget _buildEnginePickerStep(
-    DbDeckColors c, {
-    required bool isCompactPhone,
-  }) {
-    final engines = _filteredEngines();
-    final categories = <({DbEngineCategory? cat, String label, int count})>[
-      (cat: null, label: 'All', count: DbEngineKind.values.length),
-      for (final cat in DbEngineCategory.values)
-        (cat: cat, label: cat.label, count: cat.engines.length),
-    ];
-
-    Widget buildEngineGridOrList() {
-      if (engines.isEmpty) {
-        return Center(
-          child: Text(
-            'No matching database engines.',
-            style: TextStyle(color: c.textMuted),
-          ),
-        );
-      }
-      if (_gridView) {
-        return GridView.builder(
-          padding: EdgeInsets.all(isCompactPhone ? 12 : 16),
-          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: isCompactPhone ? 180 : 155,
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: isCompactPhone ? 1.08 : 1.05,
-          ),
-          itemCount: engines.length,
-          itemBuilder: (ctx, idx) {
-            final kind = engines[idx];
-            final selected = _engine == kind;
-            return InkWell(
-              key: Key('engine_chip_${kind.name}'),
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => _handleEngineCardTap(kind),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 140),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color:
-                      selected
-                          ? c.accentSoft.withValues(alpha: 0.45)
-                          : c.surfaceSubtle,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: selected ? c.accent : c.border,
-                    width: selected ? 1.8 : 1.0,
-                  ),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    DbEngineIcon(
-                      engine: kind,
-                      size: isCompactPhone ? 34 : 40,
-                      showBadge: true,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      kind.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: selected ? c.accent : c.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _engineSubtitle(kind),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: c.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      }
-      return ListView.separated(
-        padding: EdgeInsets.all(isCompactPhone ? 12 : 14),
-        itemCount: engines.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 8),
-        itemBuilder: (ctx, idx) {
-          final kind = engines[idx];
-          final selected = _engine == kind;
-          return InkWell(
-            key: Key('engine_chip_${kind.name}'),
-            borderRadius: BorderRadius.circular(10),
-            onTap: () => _handleEngineCardTap(kind),
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 10,
-              ),
-              decoration: BoxDecoration(
-                color:
-                    selected
-                        ? c.accentSoft.withValues(alpha: 0.45)
-                        : c.surfaceSubtle,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: selected ? c.accent : c.border,
-                  width: selected ? 1.6 : 1.0,
-                ),
-              ),
-              child: Row(
-                children: [
-                  DbEngineIcon(
-                    engine: kind,
-                    size: 30,
-                    showBadge: true,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          kind.label,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            color: selected ? c.accent : c.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          _engineSubtitle(kind),
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: c.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (selected)
-                    Icon(
-                      Icons.check_circle_rounded,
-                      size: 18,
-                      color: c.accent,
-                    ),
-                ],
-              ),
-            ),
-          );
-        },
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Wizard Step 1 Header
-        Container(
-          padding: EdgeInsets.fromLTRB(isCompactPhone ? 14 : 20, 12, 10, 10),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: c.border)),
-          ),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'New Connection',
-                  style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
-                ),
-              ),
-              IconButton(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ],
-          ),
-        ),
-        // View Toggle + Search Bar
-        Container(
-          padding: EdgeInsets.fromLTRB(
-            isCompactPhone ? 12 : 16,
-            10,
-            isCompactPhone ? 12 : 16,
-            10,
-          ),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: c.border)),
-          ),
-          child: Row(
-            children: [
-              Container(
-                decoration: BoxDecoration(
-                  color: c.surfaceSubtle,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: c.border),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      key: const Key('wizard_view_grid_btn'),
-                      tooltip: 'Grid view',
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(
-                        minWidth: 34,
-                        minHeight: 34,
-                      ),
-                      onPressed: () => setState(() => _gridView = true),
-                      icon: Icon(
-                        Icons.grid_view_rounded,
-                        size: 17,
-                        color: _gridView ? c.accent : c.textMuted,
-                      ),
-                    ),
-                    IconButton(
-                      key: const Key('wizard_view_list_btn'),
-                      tooltip: 'List view',
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(
-                        minWidth: 34,
-                        minHeight: 34,
-                      ),
-                      onPressed: () => setState(() => _gridView = false),
-                      icon: Icon(
-                        Icons.view_list_rounded,
-                        size: 18,
-                        color: !_gridView ? c.accent : c.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: SizedBox(
-                  height: 36,
-                  child: TextField(
-                    key: const Key('wizard_engine_search_field'),
-                    controller: _engineSearchCtrl,
-                    onChanged: (_) => setState(() {}),
-                    style: const TextStyle(fontSize: 13),
-                    decoration: InputDecoration(
-                      hintText: 'Search database types',
-                      isDense: true,
-                      prefixIcon: const Icon(Icons.search_rounded, size: 17),
-                      suffixIcon:
-                          _engineSearchCtrl.text.isNotEmpty
-                              ? IconButton(
-                                padding: EdgeInsets.zero,
-                                icon: const Icon(Icons.close_rounded, size: 15),
-                                onPressed: () {
-                                  _engineSearchCtrl.clear();
-                                  setState(() {});
-                                },
-                              )
-                              : null,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (isCompactPhone) ...[
-          // Compact Smartphone: horizontal category pills above full-width grid
-          Container(
-            height: 46,
-            decoration: BoxDecoration(
-              color: c.surfaceSubtle.withValues(alpha: 0.45),
-              border: Border(bottom: BorderSide(color: c.border)),
-            ),
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              itemCount: categories.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
-              itemBuilder: (ctx, idx) {
-                final entry = categories[idx];
-                final active = _selectedCategory == entry.cat;
-                return InkWell(
-                  key: Key('engine_category_${entry.cat?.name ?? 'all'}'),
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: () {
-                    setState(() {
-                      _selectedCategory = entry.cat;
-                      final visible = _filteredEngines();
-                      if (visible.isNotEmpty && !visible.contains(_engine)) {
-                        _selectEngine(visible.first);
-                      }
-                    });
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 5,
-                    ),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: active ? c.accentSoft : c.surface,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: active ? c.accent : c.border,
-                      ),
-                    ),
-                    child: Text(
-                      '${entry.label} (${entry.count})',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                        color: active ? c.accent : c.textSecondary,
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          Expanded(child: buildEngineGridOrList()),
-        ] else ...[
-          // Tablet & Desktop 2-Pane Split: Left Category Rail | Right Database Cards
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  width: 192,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: c.surfaceSubtle.withValues(alpha: 0.45),
-                    border: Border(right: BorderSide(color: c.border)),
-                  ),
-                  child: ListView(
-                    children: [
-                      for (final entry in categories)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: InkWell(
-                            key: Key(
-                              'engine_category_${entry.cat?.name ?? 'all'}',
-                            ),
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () {
-                              setState(() {
-                                _selectedCategory = entry.cat;
-                                final visible = _filteredEngines();
-                                if (visible.isNotEmpty &&
-                                    !visible.contains(_engine)) {
-                                  _selectEngine(visible.first);
-                                }
-                              });
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 9,
-                              ),
-                              decoration: BoxDecoration(
-                                color:
-                                    _selectedCategory == entry.cat
-                                        ? c.accentSoft
-                                        : Colors.transparent,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      entry.label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight:
-                                            _selectedCategory == entry.cat
-                                                ? FontWeight.w700
-                                                : FontWeight.w500,
-                                        color:
-                                            _selectedCategory == entry.cat
-                                                ? c.accent
-                                                : c.textSecondary,
-                                      ),
-                                    ),
-                                  ),
-                                  Text(
-                                    '${entry.count}',
-                                    style: TextStyle(
-                                      fontFamily: DbDeckTheme.monoFontFamily,
-                                      fontSize: 11,
-                                      color:
-                                          _selectedCategory == entry.cat
-                                              ? c.accent
-                                              : c.textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                Expanded(child: buildEngineGridOrList()),
-              ],
-            ),
-          ),
-        ],
-        // Wizard Step 1 Footer
-        Container(
-          padding: EdgeInsets.fromLTRB(
-            isCompactPhone ? 12 : 20,
-            10,
-            isCompactPhone ? 12 : 20,
-            12,
-          ),
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: c.border)),
-          ),
-          child: Row(
-            children: [
-              DbEngineIcon(engine: _engine, size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  isCompactPhone ? _engine.label : 'Selected: ${_engine.label}',
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: c.textSecondary,
-                  ),
-                ),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Cancel'),
-              ),
-              const SizedBox(width: 6),
-              FilledButton(
-                key: const Key('wizard_next_btn'),
-                onPressed: () => setState(() => _step = 1),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Next'),
-                    SizedBox(width: 4),
-                    Icon(Icons.chevron_right_rounded, size: 18),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _adaptiveFieldPair({
     required bool stack,
     required Widget first,
@@ -1061,418 +786,6 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
         SizedBox(width: gap),
         Expanded(flex: secondFlex, child: second),
       ],
-    );
-  }
-
-  Widget _buildLocalFileDatabaseSection(
-    DbDeckColors c, {
-    required bool isCompactPhone,
-  }) {
-    final extLabel = LocalDbStorage.defaultExtension(_engine);
-    final isDuck = _engine == DbEngineKind.duckDb;
-    final pathText = _sqlitePathCtrl.text.trim();
-    final targetExists =
-        _localDbMode == _LocalDbMode.createNew &&
-        pathText.isNotEmpty &&
-        pathText != ':memory:' &&
-        File(pathText).existsSync();
-
-    return Material(
-      color: c.surfaceSubtle,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: c.border),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.storage_rounded, size: 17, color: c.accent),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '${_engine.label} Storage Mode',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: c.textPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<_LocalDbMode>(
-              key: const Key('local_db_mode_selector'),
-              showSelectedIcon: !isCompactPhone,
-              segments: [
-                ButtonSegment(
-                  value: _LocalDbMode.createNew,
-                  icon:
-                      isCompactPhone
-                          ? null
-                          : const Icon(
-                            Icons.add_circle_outline_rounded,
-                            size: 16,
-                          ),
-                  label: const Text('Create New'),
-                ),
-                ButtonSegment(
-                  value: _LocalDbMode.openExisting,
-                  icon:
-                      isCompactPhone
-                          ? null
-                          : const Icon(Icons.folder_open_rounded, size: 16),
-                  label: const Text('Open File'),
-                ),
-                ButtonSegment(
-                  value: _LocalDbMode.inMemory,
-                  icon:
-                      isCompactPhone
-                          ? null
-                          : const Icon(Icons.memory_rounded, size: 16),
-                  label: const Text('In-Memory'),
-                ),
-              ],
-              selected: {_localDbMode},
-              onSelectionChanged: (selection) {
-                final next = selection.first;
-                setState(() {
-                  _localDbMode = next;
-                  _testMessage = null;
-                  _localFileNotice = null;
-                  if (next == _LocalDbMode.createNew) {
-                    if (_sqlitePathCtrl.text.trim().isEmpty ||
-                        _sqlitePathCtrl.text.trim() == ':memory:') {
-                      _customCreatePath = false;
-                      _syncCreateFilePathFromName();
-                    }
-                  } else if (next == _LocalDbMode.openExisting) {
-                    if (_sqlitePathCtrl.text.trim() == ':memory:') {
-                      _sqlitePathCtrl.clear();
-                    }
-                  } else {
-                    _sqlitePathCtrl.text = ':memory:';
-                  }
-                });
-              },
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (_localDbMode == _LocalDbMode.createNew) ...[
-            TextFormField(
-              key: const Key('new_db_filename_field'),
-              controller: _newDbFileNameCtrl,
-              decoration: InputDecoration(
-                labelText: 'New ${_engine.label} File Name',
-                hintText: isDuck ? 'analytics.duckdb' : 'my_database.db',
-                helperText: 'Auto-appends $extLabel if omitted',
-              ),
-              onChanged: (value) {
-                setState(() {
-                  _customCreatePath = false;
-                  _syncCreateFilePathFromName();
-                });
-              },
-              validator:
-                  (v) =>
-                      (_localDbMode == _LocalDbMode.createNew &&
-                              _sqlitePathCtrl.text.trim().isEmpty &&
-                              (v == null || v.trim().isEmpty))
-                          ? 'File name is required'
-                          : null,
-            ),
-            const SizedBox(height: 10),
-            if (isCompactPhone) ...[
-              TextFormField(
-                key: const Key('sqlite_path_field'),
-                controller: _sqlitePathCtrl,
-                style: const TextStyle(
-                  fontFamily: DbDeckTheme.monoFontFamily,
-                  fontSize: 12,
-                ),
-                decoration: InputDecoration(
-                  labelText: 'Destination File Path',
-                  hintText:
-                      isDuck
-                          ? '/path/to/analytics.duckdb'
-                          : '/path/to/app.db',
-                ),
-                onChanged: (_) {
-                  setState(() {
-                    _customCreatePath = true;
-                  });
-                },
-                validator: (v) {
-                  if (_localDbMode != _LocalDbMode.createNew) return null;
-                  final trimmed = v?.trim() ?? '';
-                  if (trimmed.isEmpty || trimmed == ':memory:') {
-                    return 'Enter a file path for the new database';
-                  }
-                  return null;
-                },
-              ),
-              if (!LocalDbStorage.isMobile ||
-                  widget.onPickNewDbPath != null) ...[
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: OutlinedButton.icon(
-                    key: const Key('create_db_save_as_btn'),
-                    onPressed: _pickNewDatabaseSaveLocation,
-                    icon: const Icon(Icons.save_as_outlined, size: 17),
-                    label: const Text('Save As...'),
-                  ),
-                ),
-              ],
-            ] else
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      key: const Key('sqlite_path_field'),
-                      controller: _sqlitePathCtrl,
-                      style: const TextStyle(
-                        fontFamily: DbDeckTheme.monoFontFamily,
-                        fontSize: 12,
-                      ),
-                      decoration: InputDecoration(
-                        labelText: 'Destination File Path',
-                        hintText:
-                            isDuck
-                                ? '/path/to/analytics.duckdb'
-                                : '/path/to/app.db',
-                      ),
-                      onChanged: (_) {
-                        setState(() {
-                          _customCreatePath = true;
-                        });
-                      },
-                      validator: (v) {
-                        if (_localDbMode != _LocalDbMode.createNew) return null;
-                        final trimmed = v?.trim() ?? '';
-                        if (trimmed.isEmpty || trimmed == ':memory:') {
-                          return 'Enter a file path for the new database';
-                        }
-                        return null;
-                      },
-                    ),
-                  ),
-                  if (!LocalDbStorage.isMobile ||
-                      widget.onPickNewDbPath != null) ...[
-                    const SizedBox(width: 10),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: OutlinedButton.icon(
-                        key: const Key('create_db_save_as_btn'),
-                        onPressed: _pickNewDatabaseSaveLocation,
-                        icon: const Icon(Icons.save_as_outlined, size: 17),
-                        label: const Text('Save As...'),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            const SizedBox(height: 8),
-            if (targetExists)
-              Container(
-                key: const Key('create_db_exists_warning'),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: c.warningSoft,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: c.warning.withValues(alpha: 0.35)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      size: 16,
-                      color: c.warning,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'A file already exists at this path — connecting will open the existing database without overwriting it.',
-                        style: TextStyle(fontSize: 11.5, color: c.warning),
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else
-              Text(
-                LocalDbStorage.isMobile
-                    ? 'Stored in DBDeck persistent workspace (full WAL & offline support). Export a copy anytime from Backup & Restore.'
-                    : 'Creates a new ${_engine.label} database file (and missing folders) when you connect.',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.35,
-                  color: c.textSecondary,
-                ),
-              ),
-          ] else if (_localDbMode == _LocalDbMode.openExisting) ...[
-            if (isCompactPhone) ...[
-              TextFormField(
-                key: const Key('sqlite_path_field'),
-                controller: _sqlitePathCtrl,
-                style: const TextStyle(
-                  fontFamily: DbDeckTheme.monoFontFamily,
-                  fontSize: 12,
-                ),
-                decoration: InputDecoration(
-                  labelText: 'Existing ${_engine.label} File Path',
-                  hintText:
-                      isDuck
-                          ? '/path/to/analytics.duckdb'
-                          : '/path/to/app.db',
-                ),
-                validator: (v) {
-                  if (_localDbMode != _LocalDbMode.openExisting) {
-                    return null;
-                  }
-                  final trimmed = v?.trim() ?? '';
-                  if (trimmed.isEmpty || trimmed == ':memory:') {
-                    return 'Choose or enter an existing database file path';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: OutlinedButton.icon(
-                  key: const Key('open_db_choose_file_btn'),
-                  onPressed: _pickSqliteFile,
-                  icon: const Icon(Icons.folder_open_rounded, size: 17),
-                  label: const Text('Choose File'),
-                ),
-              ),
-            ] else
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      key: const Key('sqlite_path_field'),
-                      controller: _sqlitePathCtrl,
-                      style: const TextStyle(
-                        fontFamily: DbDeckTheme.monoFontFamily,
-                        fontSize: 12,
-                      ),
-                      decoration: InputDecoration(
-                        labelText: 'Existing ${_engine.label} File Path',
-                        hintText:
-                            isDuck
-                                ? '/path/to/analytics.duckdb'
-                                : '/path/to/app.db',
-                      ),
-                      validator: (v) {
-                        if (_localDbMode != _LocalDbMode.openExisting) {
-                          return null;
-                        }
-                        final trimmed = v?.trim() ?? '';
-                        if (trimmed.isEmpty || trimmed == ':memory:') {
-                          return 'Choose or enter an existing database file path';
-                        }
-                        return null;
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: OutlinedButton.icon(
-                      key: const Key('open_db_choose_file_btn'),
-                      onPressed: _pickSqliteFile,
-                      icon: const Icon(Icons.folder_open_rounded, size: 17),
-                      label: const Text('Choose File'),
-                    ),
-                  ),
-                ],
-              ),
-            const SizedBox(height: 6),
-            CheckboxListTile(
-              key: const Key('open_db_import_workspace_checkbox'),
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: _importPickedToWorkspace,
-              onChanged:
-                  (v) => setState(() => _importPickedToWorkspace = v ?? false),
-              title: Text(
-                'Import picked file into DBDeck persistent workspace',
-                style: TextStyle(fontSize: 12, color: c.textPrimary),
-              ),
-              subtitle: Text(
-                LocalDbStorage.isMobile
-                    ? 'Recommended on Android/iOS so edits persist safely outside temporary file-picker caches.'
-                    : 'Keep unchecked to open and edit the file directly in its original folder.',
-                style: TextStyle(fontSize: 11, color: c.textMuted),
-              ),
-            ),
-            if (_localFileNotice != null) ...[
-              const SizedBox(height: 4),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: c.accentSoft,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  _localFileNotice!,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: c.accent,
-                  ),
-                ),
-              ),
-            ],
-          ] else ...[
-            Container(
-              key: const Key('in_memory_info_card'),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: c.surface,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: c.border),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.memory_rounded, size: 18, color: c.accent),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Runs a temporary in-memory ${_engine.label} database (:memory:). Data stays in RAM and is cleared on disconnect — use Backup & Restore to save a $extLabel snapshot or .sql dump anytime.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.4,
-                        color: c.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ],
-      ),
-      ),
     );
   }
 
@@ -1552,6 +865,8 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                                 ),
                                 Text(
                                   'Passwords & SSH keys are stored encrypted in OS Keychain / Keystore',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: c.textMuted,
@@ -1559,6 +874,12 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                                 ),
                               ],
                             ),
+                          ),
+                          IconButton(
+                            key: const Key('connection_step1_paste_url_btn'),
+                            tooltip: 'Import from Connection URL',
+                            onPressed: _openPasteConnectionUrlDialog,
+                            icon: const Icon(Icons.link_rounded, size: 20),
                           ),
                           IconButton(
                             onPressed: () => Navigator.of(context).pop(),
@@ -1573,6 +894,61 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                         child: ListView(
                           padding: EdgeInsets.all(isCompactPhone ? 14 : 20),
                           children: [
+                    if (widget.isEditingActiveSession) ...[
+                      Container(
+                        key: const Key('active_session_edit_banner'),
+                        margin: const EdgeInsets.only(bottom: 14),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color:
+                              widget.hasActiveTransactionOrEdits
+                                  ? c.warningSoft
+                                  : c.accentSoft,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: (widget.hasActiveTransactionOrEdits
+                                    ? c.warning
+                                    : c.accent)
+                                .withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              widget.hasActiveTransactionOrEdits
+                                  ? Icons.warning_amber_rounded
+                                  : Icons.info_outline_rounded,
+                              size: 17,
+                              color:
+                                  widget.hasActiveTransactionOrEdits
+                                      ? c.warning
+                                      : c.accent,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                widget.hasActiveTransactionOrEdits
+                                    ? 'Active transaction or unsaved staged edits detected. Commit or rollback before reconnecting, or use Save Only.'
+                                    : 'This connection is currently active. Save Only updates stored settings; Save & Reconnect restarts the session with your new config.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.4,
+                                  color:
+                                      widget.hasActiveTransactionOrEdits
+                                          ? c.warning
+                                          : c.accent,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     _adaptiveFieldPair(
                       stack: isCompactPhone,
                       firstFlex: 2,
@@ -1702,6 +1078,8 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                           key: const Key('db_password_field'),
                           controller: _passCtrl,
                           obscureText: _obscureDbPassword,
+                          autocorrect: false,
+                          enableSuggestions: false,
                           decoration: InputDecoration(
                             labelText: 'Password',
                             suffixIcon: _passwordVisibilityToggle(
@@ -1827,6 +1205,8 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                                   key: const Key('ssh_password_field'),
                                   controller: _sshPassCtrl,
                                   obscureText: _obscureSshPassword,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
                                   decoration: InputDecoration(
                                     labelText: 'SSH Password',
                                     suffixIcon: _passwordVisibilityToggle(
@@ -1941,39 +1321,150 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                                   ),
                                 ],
                                 const SizedBox(height: 8),
-                                TextFormField(
-                                  key: const Key('ssh_key_pem_field'),
-                                  controller: _sshKeyPemCtrl,
-                                  maxLines: 4,
-                                  onChanged: (_) {
-                                    if (_loadedKeyFileName != null) {
-                                      setState(() => _loadedKeyFileName = null);
-                                    }
-                                  },
-                                  style: const TextStyle(
-                                    fontFamily: DbDeckTheme.monoFontFamily,
-                                    fontSize: 12,
-                                  ),
-                                  decoration: const InputDecoration(
-                                    labelText: 'OpenSSH Private Key (PEM)',
-                                    hintText:
-                                        '-----BEGIN OPENSSH PRIVATE KEY-----',
-                                    alignLabelWithHint: true,
-                                  ),
-                                  validator:
-                                      (v) =>
-                                          (_enableSsh &&
-                                                  _sshUsePrivateKey &&
-                                                  (v == null ||
-                                                      v.trim().isEmpty))
-                                              ? 'Paste a private key or choose a key file'
+                                if (_sshKeyPemCtrl.text.trim().isNotEmpty &&
+                                    _obscureSshKeyPem)
+                                  Container(
+                                    key: const Key('ssh_key_masked_card'),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: c.surface,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(color: c.borderStrong),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.lock_outline_rounded,
+                                          size: 18,
+                                          color: c.success,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                _describePemKey(
+                                                  _sshKeyPemCtrl.text,
+                                                ),
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: c.textPrimary,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                '••••••••••••••••••••••••••••••••  (hidden for privacy)',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontFamily:
+                                                      DbDeckTheme.monoFontFamily,
+                                                  fontSize: 11,
+                                                  color: c.textMuted,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        IconButton(
+                                          key: const Key(
+                                            'ssh_key_visibility_toggle',
+                                          ),
+                                          tooltip: 'Reveal private key',
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed:
+                                              () => setState(
+                                                () => _obscureSshKeyPem = false,
+                                              ),
+                                          icon: const Icon(
+                                            Icons.visibility_outlined,
+                                            size: 18,
+                                          ),
+                                        ),
+                                        IconButton(
+                                          key: const Key('ssh_key_clear_btn'),
+                                          tooltip: 'Remove private key',
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed:
+                                              () => setState(() {
+                                                _sshKeyPemCtrl.clear();
+                                                _loadedKeyFileName = null;
+                                                _obscureSshKeyPem = true;
+                                              }),
+                                          icon: Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 18,
+                                            color: c.danger,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else
+                                  TextFormField(
+                                    key: const Key('ssh_key_pem_field'),
+                                    controller: _sshKeyPemCtrl,
+                                    maxLines: 4,
+                                    autocorrect: false,
+                                    enableSuggestions: false,
+                                    onChanged: (_) {
+                                      setState(() {
+                                        if (_loadedKeyFileName != null) {
+                                          _loadedKeyFileName = null;
+                                        }
+                                      });
+                                    },
+                                    style: const TextStyle(
+                                      fontFamily: DbDeckTheme.monoFontFamily,
+                                      fontSize: 12,
+                                    ),
+                                    decoration: InputDecoration(
+                                      labelText: 'OpenSSH Private Key (PEM)',
+                                      hintText:
+                                          '-----BEGIN OPENSSH PRIVATE KEY-----',
+                                      alignLabelWithHint: true,
+                                      suffixIcon:
+                                          _sshKeyPemCtrl.text.trim().isNotEmpty
+                                              ? IconButton(
+                                                key: const Key(
+                                                  'ssh_key_visibility_toggle',
+                                                ),
+                                                tooltip: 'Hide private key',
+                                                onPressed:
+                                                    () => setState(
+                                                      () =>
+                                                          _obscureSshKeyPem =
+                                                              true,
+                                                    ),
+                                                icon: const Icon(
+                                                  Icons.visibility_off_outlined,
+                                                  size: 18,
+                                                ),
+                                              )
                                               : null,
-                                ),
+                                    ),
+                                    validator:
+                                        (v) =>
+                                            (_enableSsh &&
+                                                    _sshUsePrivateKey &&
+                                                    (v == null ||
+                                                        v.trim().isEmpty))
+                                                ? 'Paste a private key or choose a key file'
+                                                : null,
+                                  ),
                                 const SizedBox(height: 10),
                                 TextFormField(
                                   key: const Key('ssh_passphrase_field'),
                                   controller: _sshPassphraseCtrl,
                                   obscureText: _obscureSshPassphrase,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
                                   decoration: InputDecoration(
                                     labelText: 'Key Passphrase (optional)',
                                     suffixIcon: _passwordVisibilityToggle(
@@ -2238,22 +1729,37 @@ class _ConnectionDialogState extends State<ConnectionDialog> {
                           Icons.bookmark_added_outlined,
                           size: 17,
                         ),
-                        label: const Text('Save'),
+                        label: Text(
+                          widget.isEditingActiveSession ? 'Save Only' : 'Save',
+                        ),
                       ),
                       FilledButton.icon(
                         key: const Key('connection_save_connect_btn'),
-                        onPressed: () {
-                          if (_formKey.currentState!.validate()) {
-                            Navigator.of(context).pop(
-                              ConnectionDialogResult(
-                                profile: _buildProfile(),
-                                connectImmediately: true,
-                              ),
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.bolt_rounded, size: 17),
-                        label: const Text('Connect'),
+                        onPressed:
+                            (widget.isEditingActiveSession &&
+                                    widget.hasActiveTransactionOrEdits)
+                                ? null
+                                : () {
+                                  if (_formKey.currentState!.validate()) {
+                                    Navigator.of(context).pop(
+                                      ConnectionDialogResult(
+                                        profile: _buildProfile(),
+                                        connectImmediately: true,
+                                      ),
+                                    );
+                                  }
+                                },
+                        icon: Icon(
+                          widget.isEditingActiveSession
+                              ? Icons.refresh_rounded
+                              : Icons.bolt_rounded,
+                          size: 17,
+                        ),
+                        label: Text(
+                          widget.isEditingActiveSession
+                              ? 'Save & Reconnect'
+                              : 'Connect',
+                        ),
                       ),
                     ],
                   ),

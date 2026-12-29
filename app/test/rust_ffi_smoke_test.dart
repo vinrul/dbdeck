@@ -31,6 +31,8 @@ void main() {
       final session = await backend.connectDemoSqlite();
       expect(session.engine, DbEngineKind.sqlite);
       expect(session.supportsTransactions, isTrue);
+      expect(session.supportsCancel, isTrue);
+      await backend.cancelQuery(session.sessionId);
 
       final tree = await backend.listSchemaTree(session.sessionId);
       expect(tree, isNotEmpty);

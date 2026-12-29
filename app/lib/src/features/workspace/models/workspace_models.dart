@@ -385,6 +385,7 @@ class ActiveSessionModel {
     this.supportsForeignKeys = true,
     this.supportsTriggers = true,
     this.supportsPartitions = false,
+    this.supportsCancel = false,
     this.sshHostFingerprint,
     this.transaction = const TxStatusModel(),
   });
@@ -401,19 +402,22 @@ class ActiveSessionModel {
   final bool supportsForeignKeys;
   final bool supportsTriggers;
   final bool supportsPartitions;
+  final bool supportsCancel;
   final String? sshHostFingerprint;
   final TxStatusModel transaction;
 
   ActiveSessionModel copyWith({
+    String? connectionName,
+    DbEnvironmentTag? environment,
     TxStatusModel? transaction,
     DbAccessMode? accessMode,
   }) {
     return ActiveSessionModel(
       sessionId: sessionId,
       connectionId: connectionId,
-      connectionName: connectionName,
+      connectionName: connectionName ?? this.connectionName,
       engine: engine,
-      environment: environment,
+      environment: environment ?? this.environment,
       accessMode: accessMode ?? this.accessMode,
       viaSshTunnel: viaSshTunnel,
       supportsTransactions: supportsTransactions,
@@ -421,6 +425,7 @@ class ActiveSessionModel {
       supportsForeignKeys: supportsForeignKeys,
       supportsTriggers: supportsTriggers,
       supportsPartitions: supportsPartitions,
+      supportsCancel: supportsCancel,
       sshHostFingerprint: sshHostFingerprint,
       transaction: transaction ?? this.transaction,
     );
@@ -1601,6 +1606,8 @@ class QueryHistoryEntry {
     required this.elapsedMs,
     this.rowCount,
     this.error,
+    this.engineName,
+    this.connectionName,
   });
 
   final String id;
@@ -1609,4 +1616,32 @@ class QueryHistoryEntry {
   final int elapsedMs;
   final int? rowCount;
   final String? error;
+  final String? engineName;
+  final String? connectionName;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'timestamp': timestamp.toIso8601String(),
+    'sql': sql,
+    'elapsedMs': elapsedMs,
+    'rowCount': rowCount,
+    'error': error,
+    'engineName': engineName,
+    'connectionName': connectionName,
+  };
+
+  factory QueryHistoryEntry.fromJson(Map<String, dynamic> json) {
+    return QueryHistoryEntry(
+      id: json['id'] as String? ?? '',
+      timestamp:
+          DateTime.tryParse(json['timestamp'] as String? ?? '') ??
+          DateTime.now(),
+      sql: json['sql'] as String? ?? '',
+      elapsedMs: (json['elapsedMs'] as num?)?.toInt() ?? 0,
+      rowCount: (json['rowCount'] as num?)?.toInt(),
+      error: json['error'] as String?,
+      engineName: json['engineName'] as String?,
+      connectionName: json['connectionName'] as String?,
+    );
+  }
 }

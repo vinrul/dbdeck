@@ -40,6 +40,15 @@ pub trait DatabaseSession: Send + Sync {
 
     async fn execute(&self, query: &str, max_rows: usize) -> DbResult<QueryExecutionResult>;
 
+    /// Requests cancellation of any currently running query on this session.
+    /// Implementations must NOT wait on the main connection execution lock.
+    async fn cancel_query(&self) -> DbResult<()> {
+        Err(crate::error::DbError::UnsupportedCapability(format!(
+            "Query cancellation is not supported on {}",
+            self.kind().display_name()
+        )))
+    }
+
     async fn list_schema_tree(&self) -> DbResult<Vec<SchemaNode>>;
 
     async fn describe_table(&self, schema: Option<&str>, table: &str) -> DbResult<TableDetails>;

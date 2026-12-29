@@ -47,6 +47,8 @@ abstract class DbDeckBackend {
     int maxRows = 500,
   });
 
+  Future<void> cancelQuery(String sessionId);
+
   Future<TxStatusModel> beginTransaction({
     required String sessionId,
     DbIsolationLevel isolation = DbIsolationLevel.defaultLevel,

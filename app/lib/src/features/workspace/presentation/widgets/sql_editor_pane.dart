@@ -5,6 +5,7 @@ import '../../../../core/theme/dbdeck_theme.dart';
 import '../../models/workspace_models.dart';
 import '../../services/query_autocomplete.dart';
 import '../../services/query_syntax_highlighter.dart';
+import '../../services/sql_formatter.dart';
 import 'read_analytics_dialogs.dart';
 import 'read_write_dialogs.dart';
 
@@ -19,6 +20,8 @@ class SqlEditorPane extends StatefulWidget {
     required this.isProduction,
     required this.onChanged,
     required this.onRun,
+    this.onCancel,
+    this.supportsCancel = false,
     this.engine = DbEngineKind.postgres,
     this.schemaTree = const [],
     this.tableColumnsCache = const {},
@@ -32,6 +35,7 @@ class SqlEditorPane extends StatefulWidget {
     this.onSaveQuery,
     this.onDeleteSavedQuery,
     this.initiallyCollapsed = false,
+    this.editorFontSize = 13.5,
   });
 
   final String tabId;
@@ -42,6 +46,8 @@ class SqlEditorPane extends StatefulWidget {
   final bool isProduction;
   final ValueChanged<String> onChanged;
   final void Function({String? overrideSql}) onRun;
+  final VoidCallback? onCancel;
+  final bool supportsCancel;
   final DbEngineKind engine;
   final List<SchemaNodeModel> schemaTree;
   final Map<String, List<TableColumnModel>> tableColumnsCache;
@@ -55,6 +61,7 @@ class SqlEditorPane extends StatefulWidget {
   final Future<void> Function(String title, String sql)? onSaveQuery;
   final ValueChanged<String>? onDeleteSavedQuery;
   final bool initiallyCollapsed;
+  final double editorFontSize;
 
   @override
   State<SqlEditorPane> createState() => _SqlEditorPaneState();
@@ -215,7 +222,7 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
 
   TextStyle _editorTextStyle(DbDeckColors c) => TextStyle(
     fontFamily: DbDeckTheme.monoFontFamily,
-    fontSize: 13.5,
+    fontSize: widget.editorFontSize,
     height: 1.55,
     color: c.textPrimary,
   );
@@ -752,6 +759,20 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
     );
   }
 
+  void _handleFormatPressed() {
+    final current = _controller.text;
+    if (current.trim().isEmpty) return;
+    final formatted = SqlFormatter.format(current, engine: widget.engine);
+    if (formatted == current) return;
+    _controller.value = TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+    _hideCompletions();
+    widget.onChanged(formatted);
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.deckColors;
@@ -778,6 +799,10 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
             _handleRunPressed,
         const SingleActivator(LogicalKeyboardKey.enter, meta: true):
             _handleRunPressed,
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true, shift: true):
+            _handleFormatPressed,
+        const SingleActivator(LogicalKeyboardKey.keyF, meta: true, shift: true):
+            _handleFormatPressed,
       },
       child: Container(
         decoration: BoxDecoration(
@@ -935,6 +960,19 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
                             ),
                           ),
                         IconButton(
+                          key: const Key('sql_format_btn'),
+                          tooltip: 'Format query (Ctrl+Shift+F)',
+                          visualDensity: VisualDensity.compact,
+                          onPressed:
+                              _controller.text.trim().isEmpty
+                                  ? null
+                                  : _handleFormatPressed,
+                          icon: const Icon(
+                            Icons.auto_fix_high_outlined,
+                            size: 17,
+                          ),
+                        ),
+                        IconButton(
                           key: const Key('sql_clear_btn'),
                           tooltip: 'Clear editor',
                           visualDensity: VisualDensity.compact,
@@ -999,6 +1037,23 @@ class _SqlEditorPaneState extends State<SqlEditorPane> {
                             ),
                           ),
                       ],
+                      if (widget.isRunning &&
+                          widget.supportsCancel &&
+                          widget.onCancel != null)
+                        FilledButton.icon(
+                          key: const Key('sql_stop_query_btn'),
+                          onPressed: widget.onCancel,
+                          icon: const Icon(Icons.stop_rounded, size: 17),
+                          label: Text(_collapsed ? 'Stop' : 'Stop'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: c.danger,
+                            foregroundColor: Colors.white,
+                            minimumSize: Size(40, _collapsed ? 30 : 34),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: _collapsed ? 10 : 12,
+                            ),
+                          ),
+                        ),
                       FilledButton.icon(
                         key: const Key('sql_run_query_btn'),
                         onPressed: widget.isRunning ? null : _handleRunPressed,

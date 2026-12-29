@@ -306,6 +306,11 @@ impl DbDeckEngine {
         entry.session.execute(query, max_rows).await
     }
 
+    pub async fn cancel_query(&self, session_id: &str) -> DbResult<()> {
+        let entry = self.get_session(session_id).await?;
+        entry.session.cancel_query().await
+    }
+
     /// Executes a SQL statement inside a temporary transaction or savepoint and
     /// unconditionally rolls it back so the user can preview how many rows would be affected.
     pub async fn dry_run_query(
@@ -2953,5 +2958,42 @@ mod tests {
         engine.disconnect(&snap_session.session_id).await.unwrap();
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[tokio::test]
+    async fn sqlite_cancel_query_interrupts_long_running_cte() {
+        let engine = Arc::new(DbDeckEngine::new());
+        let info = engine.connect_demo_sqlite().await.expect("connect demo");
+        assert!(info.capabilities.supports_cancel);
+
+        let sid = info.session_id.clone();
+        let engine_for_query = Arc::clone(&engine);
+        let query_task = tokio::spawn(async move {
+            engine_for_query
+                .execute(
+                    &sid,
+                    "WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 50000000) SELECT SUM(x) FROM cnt",
+                    10,
+                )
+                .await
+        });
+
+        // Give SQLite worker a brief moment to start executing, then interrupt it.
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        engine
+            .cancel_query(&info.session_id)
+            .await
+            .expect("cancel_query succeeds");
+
+        let res = query_task.await.expect("join query task");
+        assert!(
+            res.is_err(),
+            "expected interrupted query to return an error, got: {res:?}"
+        );
+
+        // Session must remain healthy for subsequent queries after cancellation.
+        let ping = engine.ping(&info.session_id).await;
+        assert!(ping.is_ok(), "session should stay alive after cancel");
+        engine.disconnect(&info.session_id).await.unwrap();
     }
 }

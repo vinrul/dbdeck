@@ -271,6 +271,11 @@ class RustFrbBackend implements DbDeckBackend {
   }
 
   @override
+  Future<void> cancelQuery(String sessionId) {
+    return rust_api.cancelQuery(sessionId: sessionId);
+  }
+
+  @override
   Future<TxStatusModel> beginTransaction({
     required String sessionId,
     DbIsolationLevel isolation = DbIsolationLevel.defaultLevel,
@@ -1423,6 +1428,7 @@ class RustFrbBackend implements DbDeckBackend {
       supportsForeignKeys: s.capabilities.supportsForeignKeys,
       supportsTriggers: s.capabilities.supportsTriggers,
       supportsPartitions: s.capabilities.supportsPartitions,
+      supportsCancel: s.capabilities.supportsCancel,
       transaction: _mapTx(s.transaction),
     );
   }

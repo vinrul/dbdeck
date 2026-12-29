@@ -89,7 +89,11 @@ class _TransactionBarState extends State<TransactionBar> {
               child: DropdownButton<DbIsolationLevel>(
                 value: _selectedIsolation,
                 isDense: true,
-                style: TextStyle(fontSize: 12.5, color: c.textPrimary),
+                style: TextStyle(
+                  fontFamily: DbDeckTheme.uiFontFamily,
+                  fontSize: 12.5,
+                  color: c.textPrimary,
+                ),
                 dropdownColor: c.surfaceElevated,
                 items:
                     DbIsolationLevel.values

@@ -38,7 +38,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 2082160603;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -546945711;
 
 // Section: executor
 
@@ -412,6 +412,42 @@ fn wire__crate__api__begin_transaction_impl(
                     (move || async move {
                         let output_ok =
                             crate::api::begin_transaction(api_session_id, api_isolation).await?;
+                        Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__cancel_query_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "cancel_query",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_session_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::cancel_query(api_session_id).await?;
                         Ok(output_ok)
                     })()
                     .await,
@@ -4439,64 +4475,65 @@ fn pde_ffi_dispatcher_primary_impl(
         7 => wire__crate__api__apply_staged_changes_impl(port, ptr, rust_vec_len, data_len),
         8 => wire__crate__api__backup_database_impl(port, ptr, rust_vec_len, data_len),
         9 => wire__crate__api__begin_transaction_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__commit_transaction_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__connect_database_impl(port, ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__connect_demo_sqlite_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__create_enum_type_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__create_index_impl(port, ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__create_namespace_impl(port, ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__create_or_replace_view_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__create_partition_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__create_savepoint_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__create_table_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__create_trigger_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__describe_table_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__detach_partition_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__disconnect_session_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__drop_column_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__drop_constraint_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__drop_enum_type_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__drop_foreign_key_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__drop_index_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__drop_namespace_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__drop_partition_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__drop_table_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__drop_trigger_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__drop_view_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__dry_run_query_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__duplicate_table_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__execute_query_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__execute_sql_script_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__explain_query_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__export_table_data_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__get_column_stats_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__get_schema_er_diagram_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__get_server_monitor_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__get_transaction_status_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__get_view_definition_impl(port, ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__import_rows_impl(port, ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__inspect_backup_file_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__list_active_sessions_impl(port, ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__list_database_objects_impl(port, ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__list_schema_tree_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__list_supported_engines_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__ping_session_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__preview_table_impl(port, ptr, rust_vec_len, data_len),
-        54 => wire__crate__api__query_table_page_impl(port, ptr, rust_vec_len, data_len),
-        55 => wire__crate__api__refresh_materialized_view_impl(port, ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__release_savepoint_impl(port, ptr, rust_vec_len, data_len),
-        57 => wire__crate__api__rename_table_impl(port, ptr, rust_vec_len, data_len),
-        58 => wire__crate__api__restore_backup_impl(port, ptr, rust_vec_len, data_len),
-        59 => wire__crate__api__rollback_to_savepoint_impl(port, ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__rollback_transaction_impl(port, ptr, rust_vec_len, data_len),
-        61 => wire__crate__api__run_maintenance_impl(port, ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__set_primary_key_impl(port, ptr, rust_vec_len, data_len),
-        63 => wire__crate__api__set_sequence_value_impl(port, ptr, rust_vec_len, data_len),
-        64 => wire__crate__api__set_session_access_mode_impl(port, ptr, rust_vec_len, data_len),
-        65 => wire__crate__api__set_table_comment_impl(port, ptr, rust_vec_len, data_len),
-        66 => wire__crate__api__test_connection_impl(port, ptr, rust_vec_len, data_len),
-        67 => wire__crate__api__truncate_table_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__cancel_query_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__commit_transaction_impl(port, ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__connect_database_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__connect_demo_sqlite_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__create_enum_type_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__create_index_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__create_namespace_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__create_or_replace_view_impl(port, ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__create_partition_impl(port, ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__create_savepoint_impl(port, ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__create_table_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__create_trigger_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__describe_table_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__detach_partition_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__disconnect_session_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__drop_column_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__drop_constraint_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__drop_enum_type_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__drop_foreign_key_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__drop_index_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__drop_namespace_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__drop_partition_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__drop_table_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__drop_trigger_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__drop_view_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__dry_run_query_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__duplicate_table_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__execute_query_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__execute_sql_script_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__explain_query_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__export_table_data_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__get_column_stats_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__get_schema_er_diagram_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__get_server_monitor_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__get_transaction_status_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__get_view_definition_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__import_rows_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__inspect_backup_file_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__list_active_sessions_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__list_database_objects_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__list_schema_tree_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__list_supported_engines_impl(port, ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__ping_session_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__preview_table_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__query_table_page_impl(port, ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__refresh_materialized_view_impl(port, ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__release_savepoint_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__rename_table_impl(port, ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__restore_backup_impl(port, ptr, rust_vec_len, data_len),
+        60 => wire__crate__api__rollback_to_savepoint_impl(port, ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__rollback_transaction_impl(port, ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__run_maintenance_impl(port, ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__set_primary_key_impl(port, ptr, rust_vec_len, data_len),
+        64 => wire__crate__api__set_sequence_value_impl(port, ptr, rust_vec_len, data_len),
+        65 => wire__crate__api__set_session_access_mode_impl(port, ptr, rust_vec_len, data_len),
+        66 => wire__crate__api__set_table_comment_impl(port, ptr, rust_vec_len, data_len),
+        67 => wire__crate__api__test_connection_impl(port, ptr, rust_vec_len, data_len),
+        68 => wire__crate__api__truncate_table_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

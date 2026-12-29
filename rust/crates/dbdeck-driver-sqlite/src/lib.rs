@@ -41,7 +41,7 @@ impl DatabaseDriver for SqliteDriver {
             supports_explain: true,
             supports_ssh_tunnel: false,
             supports_tls: false,
-            supports_cancel: false,
+            supports_cancel: true,
             supports_foreign_keys: true,
             supports_triggers: true,
             supports_partitions: false,
@@ -169,8 +169,11 @@ impl DatabaseDriver for SqliteDriver {
             .await
             .map_err(|e| DbError::Internal(format!("Blocking task panicked: {e}")))??;
 
+        let interrupt_handle = conn.get_interrupt_handle();
+
         Ok(Box::new(SqliteSession {
             conn: Arc::new(Mutex::new(Some(conn))),
+            interrupt_handle,
             tx_status: Arc::new(Mutex::new(TransactionStatus::inactive())),
             access_mode: Arc::new(Mutex::new(access_mode)),
             os_read_only,
@@ -181,6 +184,7 @@ impl DatabaseDriver for SqliteDriver {
 
 struct SqliteSession {
     conn: Arc<Mutex<Option<Connection>>>,
+    interrupt_handle: rusqlite::InterruptHandle,
     tx_status: Arc<Mutex<TransactionStatus>>,
     access_mode: Arc<Mutex<AccessMode>>,
     os_read_only: bool,
@@ -771,6 +775,11 @@ impl DatabaseSession for SqliteSession {
             .lock()
             .map(|g| g.clone())
             .unwrap_or_else(|_| TransactionStatus::inactive())
+    }
+
+    async fn cancel_query(&self) -> DbResult<()> {
+        self.interrupt_handle.interrupt();
+        Ok(())
     }
 
     async fn close(&self) -> DbResult<()> {

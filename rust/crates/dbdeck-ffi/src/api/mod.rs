@@ -142,6 +142,13 @@ pub async fn execute_query(
         .map_err(|e| e.to_string())
 }
 
+pub async fn cancel_query(session_id: String) -> Result<(), String> {
+    engine()
+        .cancel_query(&session_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 pub async fn begin_transaction(
     session_id: String,
     isolation: IsolationLevelDto,

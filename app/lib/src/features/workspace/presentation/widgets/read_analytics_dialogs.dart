@@ -827,15 +827,36 @@ class QueryHistoryDialog extends StatefulWidget {
 
 class _QueryHistoryDialogState extends State<QueryHistoryDialog> {
   String _filter = '';
+  bool _errorsOnly = false;
+
+  String _formatTimestamp(DateTime dt) {
+    final local = dt.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    final now = DateTime.now();
+    if (local.year == now.year &&
+        local.month == now.month &&
+        local.day == now.day) {
+      return '$hh:$mm';
+    }
+    final mo = local.month.toString().padLeft(2, '0');
+    final dy = local.day.toString().padLeft(2, '0');
+    return '$mo-$dy $hh:$mm';
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.deckColors;
     final q = _filter.trim().toLowerCase();
     final filtered =
-        widget.entries
-            .where((e) => q.isEmpty || e.sql.toLowerCase().contains(q))
-            .toList();
+        widget.entries.where((e) {
+          if (_errorsOnly && e.error == null) return false;
+          if (q.isEmpty) return true;
+          return e.sql.toLowerCase().contains(q) ||
+              (e.connectionName?.toLowerCase().contains(q) ?? false) ||
+              (e.engineName?.toLowerCase().contains(q) ?? false) ||
+              (e.error?.toLowerCase().contains(q) ?? false);
+        }).toList();
 
     return Dialog(
       backgroundColor: c.surface,
@@ -844,7 +865,7 @@ class _QueryHistoryDialogState extends State<QueryHistoryDialog> {
         side: BorderSide(color: c.border),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640, maxHeight: 540),
+        constraints: const BoxConstraints(maxWidth: 660, maxHeight: 560),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -878,13 +899,28 @@ class _QueryHistoryDialogState extends State<QueryHistoryDialog> {
                 ],
               ),
               const SizedBox(height: 8),
-              TextField(
-                onChanged: (v) => setState(() => _filter = v),
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search_rounded, size: 17),
-                  hintText: 'Filter query history...',
-                  isDense: true,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('query_history_search_field'),
+                      onChanged: (v) => setState(() => _filter = v),
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search_rounded, size: 17),
+                        hintText: 'Filter by SQL, connection, or engine...',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilterChip(
+                    key: const Key('query_history_errors_only_chip'),
+                    label: const Text('Errors', style: TextStyle(fontSize: 12)),
+                    selected: _errorsOnly,
+                    onSelected: (v) => setState(() => _errorsOnly = v),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
               ),
               const SizedBox(height: 10),
               Expanded(
@@ -892,7 +928,9 @@ class _QueryHistoryDialogState extends State<QueryHistoryDialog> {
                     filtered.isEmpty
                         ? Center(
                           child: Text(
-                            'No queries recorded yet.',
+                            widget.entries.isEmpty
+                                ? 'No queries recorded yet.'
+                                : 'No matching queries found.',
                             style: TextStyle(color: c.textMuted),
                           ),
                         )
@@ -945,6 +983,37 @@ class _QueryHistoryDialogState extends State<QueryHistoryDialog> {
                                           ),
                                         ),
                                       ),
+                                      if (item.engineName != null ||
+                                          item.connectionName != null) ...[
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(
+                                            [
+                                              if (item.engineName != null)
+                                                item.engineName!,
+                                              if (item.connectionName != null)
+                                                item.connectionName!,
+                                            ].join(' · '),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              color: c.textMuted,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        _formatTimestamp(item.timestamp),
+                                        style: TextStyle(
+                                          fontFamily:
+                                              DbDeckTheme.monoFontFamily,
+                                          fontSize: 10,
+                                          color: c.textMuted,
+                                        ),
+                                      ),
                                       const Spacer(),
                                       TextButton(
                                         onPressed: () {
@@ -978,6 +1047,19 @@ class _QueryHistoryDialogState extends State<QueryHistoryDialog> {
                                       fontSize: 11.5,
                                     ),
                                   ),
+                                  if (item.error != null &&
+                                      item.error!.trim().isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      item.error!,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: c.danger,
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             );

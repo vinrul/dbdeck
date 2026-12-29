@@ -171,6 +171,7 @@ class DbDeckColors extends ThemeExtension<DbDeckColors> {
 }
 
 class DbDeckTheme {
+  static const String uiFontFamily = 'Roboto';
   static const String monoFontFamily = 'monospace';
 
   static ThemeData light() => _build(Brightness.light, DbDeckColors.light);
@@ -183,17 +184,37 @@ class DbDeckTheme {
       surface: colors.surface,
     ).copyWith(
       primary: colors.accent,
+      onPrimary: Colors.white,
       surface: colors.surface,
-      outline: colors.border,
+      onSurface: colors.textPrimary,
+      onSurfaceVariant: colors.textSecondary,
+      outline: colors.borderStrong,
       error: colors.danger,
     );
+
+    final baseTextTheme =
+        (brightness == Brightness.dark
+                ? Typography.material2021().white
+                : Typography.material2021().black)
+            .apply(
+              fontFamily: uiFontFamily,
+              bodyColor: colors.textPrimary,
+              displayColor: colors.textPrimary,
+            );
 
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
+      fontFamily: uiFontFamily,
+      textTheme: baseTextTheme,
+      primaryTextTheme: baseTextTheme,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: colors.canvas,
       dividerColor: colors.border,
+      iconTheme: IconThemeData(color: colors.textSecondary),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(foregroundColor: colors.textSecondary),
+      ),
       extensions: [colors],
       appBarTheme: AppBarTheme(
         backgroundColor: colors.surface,
@@ -239,6 +260,7 @@ class DbDeckTheme {
             borderRadius: BorderRadius.circular(10),
           ),
           textStyle: const TextStyle(
+            fontFamily: uiFontFamily,
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
@@ -254,6 +276,7 @@ class DbDeckTheme {
             borderRadius: BorderRadius.circular(10),
           ),
           textStyle: const TextStyle(
+            fontFamily: uiFontFamily,
             fontSize: 13,
             fontWeight: FontWeight.w500,
           ),
@@ -266,6 +289,35 @@ class DbDeckTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(8),
           ),
+          textStyle: const TextStyle(
+            fontFamily: uiFontFamily,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          textStyle: const WidgetStatePropertyAll(
+            TextStyle(
+              fontFamily: uiFontFamily,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return colors.accent;
+            }
+            return colors.textSecondary;
+          }),
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return colors.accentSoft;
+            }
+            return colors.surface;
+          }),
+          side: WidgetStatePropertyAll(BorderSide(color: colors.borderStrong)),
         ),
       ),
       snackBarTheme: SnackBarThemeData(

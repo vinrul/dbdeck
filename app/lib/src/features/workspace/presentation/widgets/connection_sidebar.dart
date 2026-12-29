@@ -19,6 +19,7 @@ class ConnectionSidebar extends StatefulWidget {
     required this.onPing,
     required this.onChangeAccessMode,
     required this.onDisconnect,
+    this.onEditActiveSession,
     required this.onSelectTable,
     this.onSelectObject,
     required this.onCreateTable,
@@ -53,6 +54,7 @@ class ConnectionSidebar extends StatefulWidget {
   final void Function(DbAccessMode mode, {int? autoDowngradeMinutes})
   onChangeAccessMode;
   final VoidCallback onDisconnect;
+  final VoidCallback? onEditActiveSession;
   final ValueChanged<SchemaNodeModel> onSelectTable;
   final ValueChanged<SchemaNodeModel>? onSelectObject;
   final VoidCallback onCreateTable;
@@ -554,7 +556,7 @@ class _ConnectionSidebarState extends State<ConnectionSidebar> {
                   ),
                 ),
                 Text(
-                  'Rust Native Core',
+                  'Database Manager',
                   style: TextStyle(fontSize: 10.5, color: c.textMuted),
                 ),
               ],
@@ -700,6 +702,16 @@ class _ConnectionSidebarState extends State<ConnectionSidebar> {
                   ),
                 ),
               ),
+              if (widget.onEditActiveSession != null) ...[
+                const SizedBox(width: 6),
+                _SessionQuickAction(
+                  key: const Key('session_edit_connection_btn'),
+                  icon: Icons.edit_outlined,
+                  tooltip: 'Edit active connection',
+                  color: c.textSecondary,
+                  onTap: widget.onEditActiveSession!,
+                ),
+              ],
               if (toolButtons.isNotEmpty) ...[
                 const SizedBox(width: 6),
                 _SessionQuickAction(

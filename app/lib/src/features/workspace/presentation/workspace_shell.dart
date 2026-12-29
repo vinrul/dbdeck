@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:ui' show AppExitResponse;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -22,9 +25,13 @@ import 'widgets/read_analytics_dialogs.dart';
 import 'widgets/read_write_dialogs.dart';
 import 'widgets/redis_workspace_pane.dart';
 import 'widgets/result_grid_pane.dart';
+import 'widgets/settings_dialog.dart';
 import 'widgets/sql_editor_pane.dart';
 import 'widgets/table_ddl_dialogs.dart';
 import 'widgets/transaction_bar.dart';
+
+part 'workspace_shell_dialogs.dart';
+part 'workspace_shell_overview.dart';
 
 class WorkspaceShell extends StatefulWidget {
   const WorkspaceShell({super.key, required this.controller});
@@ -35,661 +42,48 @@ class WorkspaceShell extends StatefulWidget {
   State<WorkspaceShell> createState() => _WorkspaceShellState();
 }
 
-class _WorkspaceShellState extends State<WorkspaceShell> {
+class _WorkspaceShellState extends State<WorkspaceShell>
+    with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   bool _noSqlCliVisible = false;
+  DateTime? _pausedAt;
 
-  Future<void> _openConnectionDialog({ConnectionProfile? initial}) async {
-    final result = await showDialog<ConnectionDialogResult>(
-      context: context,
-      builder:
-          (_) => ConnectionDialog(
-            initialProfile: initial,
-            onTestConnection: widget.controller.testConnection,
-          ),
-    );
-    if (result == null) return;
-    if (result.connectImmediately) {
-      await widget.controller.connectProfile(result.profile);
-    } else {
-      await widget.controller.saveProfile(result.profile, notifyUser: true);
-    }
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
   }
 
-  Future<void> _openCreateTableDialog() async {
-    final session = widget.controller.activeSession;
-    if (session == null) return;
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
-    if (session.engine == DbEngineKind.redis) {
-      final cmds = await showDialog<List<String>>(
-        context: context,
-        builder:
-            (_) => AddRedisKeyDialog(
-              initialPrefix: widget.controller.activeTab?.selectedTable,
-            ),
-      );
-      if (cmds != null && cmds.isNotEmpty) {
-        await widget.controller.executeNoSqlCommandsAndRefresh(
-          cmds,
-          successMessage: 'Redis key saved',
-        );
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _pausedAt = DateTime.now();
+    } else if (state == AppLifecycleState.resumed) {
+      final paused = _pausedAt;
+      _pausedAt = null;
+      // Only probe connection health if app was actually backgrounded > 3s
+      if (paused != null &&
+          DateTime.now().difference(paused) >= const Duration(seconds: 3)) {
+        widget.controller.checkSessionHealthOnResume();
       }
-      return;
-    }
-
-    if (session.engine == DbEngineKind.mongoDb) {
-      final collName = await showDialog<String>(
-        context: context,
-        builder: (_) => const CreateMongoCollectionDialog(),
-      );
-      if (collName != null && collName.trim().isNotEmpty) {
-        await widget.controller.executeNoSqlCommandsAndRefresh(
-          ['db.createCollection("${collName.trim()}")'],
-          successMessage: 'Collection "${collName.trim()}" created',
-        );
-      }
-      return;
-    }
-
-    final defaultSchema =
-        session.engine == DbEngineKind.postgres ? 'public' : null;
-    final res = await showDialog<CreateTableDialogResult>(
-      context: context,
-      builder:
-          (_) => CreateTableDialog(
-            engine: session.engine,
-            defaultSchema: defaultSchema,
-          ),
-    );
-    if (res != null) {
-      await widget.controller.createTable(
-        schema: res.schema,
-        table: res.table,
-        columns: res.columns,
-      );
+    } else if (state == AppLifecycleState.detached) {
+      unawaited(widget.controller.disconnectGracefullyForExit());
     }
   }
 
-  Future<void> _openCreateViewDialog({
-    String? schema,
-    String? existingName,
-    bool isMaterialized = false,
-  }) async {
-    final session = widget.controller.activeSession;
-    if (session == null) return;
-    final defaultSchema =
-        schema ?? (session.engine == DbEngineKind.postgres ? 'public' : null);
-    String? initialQuery;
-    if (existingName != null) {
-      initialQuery = await widget.controller.getViewDefinition(
-        schema: defaultSchema,
-        name: existingName,
-        isMaterialized: isMaterialized,
-      );
-    }
-    if (!mounted) return;
-    final res = await showDialog<ViewEditorResult>(
-      context: context,
-      builder:
-          (_) => ViewEditorDialog(
-            engine: session.engine,
-            schema: defaultSchema,
-            existingName: existingName,
-            initialQuery: initialQuery,
-            initialMaterialized: isMaterialized,
-          ),
-    );
-    if (res != null) {
-      await widget.controller.createOrReplaceView(
-        schema: defaultSchema,
-        name: res.name,
-        querySql: res.querySql,
-        isMaterialized: res.isMaterialized,
-      );
-    }
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    await widget.controller.disconnectGracefullyForExit();
+    return AppExitResponse.exit;
   }
 
-  Future<void> _openCreateNamespaceDialog() async {
-    final session = widget.controller.activeSession;
-    if (session == null) return;
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => CreateNamespaceDialog(engine: session.engine),
-    );
-    if (name != null && name.isNotEmpty) {
-      await widget.controller.createNamespace(name);
-    }
-  }
-
-  Future<void> _confirmDropNamespace(String name) async {
-    final session = widget.controller.activeSession;
-    if (session == null) return;
-    final c = context.deckColors;
-    var cascade = false;
-    final label = session.engine == DbEngineKind.postgres ? 'Schema' : 'Database';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder:
-          (ctx) => StatefulBuilder(
-            builder:
-                (ctx, setModal) => AlertDialog(
-                  title: Text('Drop $label "$name"?'),
-                  content: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'This permanently drops $label "$name". Make sure you have a backup.',
-                      ),
-                      if (session.engine == DbEngineKind.postgres) ...[
-                        const SizedBox(height: 10),
-                        SwitchListTile.adaptive(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('CASCADE (drop all objects inside)'),
-                          value: cascade,
-                          onChanged: (v) => setModal(() => cascade = v),
-                        ),
-                      ],
-                    ],
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(false),
-                      child: const Text('Cancel'),
-                    ),
-                    FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: c.danger),
-                      onPressed: () => Navigator.of(ctx).pop(true),
-                      child: Text('Drop $label'),
-                    ),
-                  ],
-                ),
-          ),
-    );
-    if (ok == true) {
-      await widget.controller.dropNamespace(name, cascade: cascade);
-    }
-  }
-
-  Future<void> _openRenameTableDialog(String? schema, String table) async {
-    final session = widget.controller.activeSession;
-    if (session == null) return;
-    final newName = await showDialog<String>(
-      context: context,
-      builder:
-          (_) => RenameTableDialog(
-            engine: session.engine,
-            schema: schema,
-            currentName: table,
-          ),
-    );
-    if (newName != null && newName.isNotEmpty) {
-      await widget.controller.renameTable(
-        schema: schema,
-        table: table,
-        newName: newName,
-      );
-    }
-  }
-
-  Future<void> _openDuplicateTableDialog(String? schema, String table) async {
-    final session = widget.controller.activeSession;
-    if (session == null) return;
-    final res = await showDialog<DuplicateTableResult>(
-      context: context,
-      builder:
-          (_) => DuplicateTableDialog(
-            engine: session.engine,
-            schema: schema,
-            sourceTable: table,
-          ),
-    );
-    if (res != null) {
-      await widget.controller.duplicateTable(
-        schema: schema,
-        table: table,
-        newName: res.newName,
-        copyData: res.copyData,
-      );
-    }
-  }
-
-  Future<void> _openEditPrimaryKeyDialog(TableDetailsModel details) async {
-    final session = widget.controller.activeSession;
-    if (session == null) return;
-    final existingPk =
-        details.constraints
-            .where((con) => con.kind.toUpperCase() == 'PRIMARY KEY')
-            .map((con) => con.name)
-            .firstOrNull;
-    final cols = await showDialog<List<String>>(
-      context: context,
-      builder:
-          (_) => EditPrimaryKeyDialog(
-            engine: session.engine,
-            schema: details.schema,
-            tableName: details.name,
-            columns: details.columns,
-            existingPkConstraintName: existingPk,
-          ),
-    );
-    if (cols != null && cols.isNotEmpty) {
-      await widget.controller.setPrimaryKey(
-        schema: details.schema,
-        table: details.name,
-        columns: cols,
-      );
-    }
-  }
-
-  Future<void> _openTableCommentDialog(TableDetailsModel details) async {
-    final session = widget.controller.activeSession;
-    if (session == null) return;
-    final comment = await showDialog<String>(
-      context: context,
-      builder:
-          (_) => TableCommentDialog(
-            engine: session.engine,
-            schema: details.schema,
-            tableName: details.name,
-            initialComment: details.tableComment,
-          ),
-    );
-    if (comment != null) {
-      await widget.controller.setTableComment(
-        schema: details.schema,
-        table: details.name,
-        comment: comment.isEmpty ? null : comment,
-      );
-    }
-  }
-
-  Future<void> _openExportTableDialog(String? schema, String table) async {
-    await showDialog<void>(
-      context: context,
-      builder:
-          (_) => ExportTableDialog(
-            tableName: table,
-            schema: schema,
-            onGenerateExport:
-                ({required format, required limit}) =>
-                    widget.controller.exportTableData(
-                      schema: schema,
-                      table: table,
-                      format: format,
-                      limit: limit,
-                    ),
-          ),
-    );
-  }
-
-  Future<void> _openImportRowsDialog(TableDetailsModel details) async {
-    final rows = await showDialog<List<List<ColumnValueEntry>>>(
-      context: context,
-      builder:
-          (_) => ImportRowsDialog(
-            tableName: details.name,
-            targetColumns: details.columns.map((c) => c.name).toList(),
-          ),
-    );
-    if (rows != null && rows.isNotEmpty) {
-      await widget.controller.importRows(
-        schema: details.schema,
-        table: details.name,
-        rows: rows,
-      );
-    }
-  }
-
-  Future<void> _openRunSqlScriptDialog() async {
-    final session = widget.controller.activeSession;
-    if (session == null) return;
-    final script = await showDialog<String>(
-      context: context,
-      builder: (_) => RunSqlScriptDialog(engine: session.engine),
-    );
-    if (script != null && script.isNotEmpty) {
-      await widget.controller.executeSqlScript(script);
-    }
-  }
-
-  Future<void> _openCreatePartitionDialog(
-    String? schema,
-    String parentTable,
-  ) async {
-    final session = widget.controller.activeSession;
-    if (session == null) return;
-    final res = await showDialog<CreatePartitionResult>(
-      context: context,
-      builder:
-          (_) => CreatePartitionDialog(
-            engine: session.engine,
-            schema: schema,
-            parentTable: parentTable,
-          ),
-    );
-    if (res != null) {
-      await widget.controller.createPartition(
-        schema: schema,
-        parentTable: parentTable,
-        partitionName: res.partitionName,
-        boundClause: res.boundClause,
-      );
-    }
-  }
-
-  Future<void> _openPostgresObjectsDialog() async {
-    final session = widget.controller.activeSession;
-    if (session == null) return;
-    await showDialog<void>(
-      context: context,
-      builder:
-          (_) => PostgresObjectsDialog(
-            isFullMode: session.accessMode == DbAccessMode.full,
-            defaultSchema:
-                widget.controller.availableSchemas.firstOrNull ?? 'public',
-            onLoadObjects: widget.controller.listDatabaseObjects,
-            onCreateEnum: widget.controller.createEnumType,
-            onAddEnumValue: widget.controller.addEnumValue,
-            onDropEnum: widget.controller.dropEnumType,
-            onSetSequenceValue: widget.controller.setSequenceValue,
-          ),
-    );
-  }
-
-  Future<void> _openMaintenanceDialog({String? schema, String? table}) async {
-    final session = widget.controller.activeSession;
-    if (session == null) return;
-    await showDialog<void>(
-      context: context,
-      builder:
-          (_) => MaintenanceDialog(
-            engine: session.engine,
-            schema: schema,
-            tableName: table,
-            onRunOperation:
-                (op) => widget.controller.runMaintenance(
-                  schema: schema,
-                  table: table,
-                  operation: op,
-                ),
-          ),
-    );
-  }
-
-  Future<void> _openDdlHistoryDialog() async {
-    await showDialog<void>(
-      context: context,
-      builder:
-          (_) => DdlHistoryDialog(
-            entries: widget.controller.ddlHistory,
-            migrationScript: widget.controller.exportDdlMigrationScript(),
-            onClear: widget.controller.clearDdlHistory,
-          ),
-    );
-  }
-
-  Future<void> _openErDiagramDialog() async {
-    await showDialog<void>(
-      context: context,
-      builder:
-          (_) => ErDiagramDialog(
-            schemas: widget.controller.availableSchemas,
-            onLoadDiagram: widget.controller.loadErDiagram,
-            onOpenTable: (schema, tableName) {
-              widget.controller.openTable(
-                SchemaNodeModel(
-                  id: '${schema ?? "main"}.table.$tableName',
-                  name: tableName,
-                  schema: schema,
-                  kind: 'table',
-                ),
-              );
-            },
-          ),
-    );
-  }
-
-  Future<void> _openBackupRestoreDialog({
-    String? initialSchema,
-    List<String>? preselectedTables,
-    String initialTab = 'backup',
-  }) async {
-    final session = widget.controller.activeSession;
-    if (session == null) return;
-    await showDialog<void>(
-      context: context,
-      builder:
-          (_) => BackupRestoreDialog(
-            session: session,
-            availableTables: widget.controller.availableTables,
-            availableSchemas: widget.controller.availableSchemas,
-            initialSchema: initialSchema,
-            preselectedTables: preselectedTables,
-            initialTab: initialTab,
-            onRunBackup: widget.controller.backupDatabase,
-            onInspectBackupFile: widget.controller.inspectBackupFile,
-            onRunRestore: widget.controller.restoreBackup,
-          ),
-    );
-  }
-
-  Future<void> _openReviewChangesDialog() async {
-    final session = widget.controller.activeSession;
-    final tab = widget.controller.activeTab;
-    if (session == null || tab == null) return;
-    await showDialog<void>(
-      context: context,
-      builder:
-          (_) => ReviewStagedChangesDialog(
-            engine: session.engine,
-            tab: tab,
-            onRevertCell: widget.controller.revertCellEdit,
-            onRevertDeletedRow: widget.controller.revertDeletedRow,
-            onRemoveAddedRow: widget.controller.removeAddedRow,
-            onCommitAll: widget.controller.commitActiveTableChanges,
-            onRollbackAll: widget.controller.rollbackActiveTableChanges,
-          ),
-    );
-  }
-
-  Future<void> _openBulkEditDialog() async {
-    final tab = widget.controller.activeTab;
-    final cols =
-        tab?.result?.columns
-            .map((c) => c.name)
-            .where((col) => tab.canEditColumn(col))
-            .toList() ??
-        const [];
-    if (tab == null || cols.isEmpty || tab.checkedRowIndices.isEmpty) return;
-    final res = await showDialog<BulkEditColumnResult>(
-      context: context,
-      builder:
-          (_) => BulkEditColumnDialog(
-            columns: cols,
-            selectedCount: tab.checkedRowIndices.length,
-          ),
-    );
-    if (res != null) {
-      widget.controller.bulkEditCheckedColumn(res.column, res.value);
-    }
-  }
-
-  Future<void> _openFindReplaceDialog() async {
-    final session = widget.controller.activeSession;
-    final tab = widget.controller.activeTab;
-    if (session == null || tab == null) return;
-    await showDialog<void>(
-      context: context,
-      builder:
-          (_) => FindReplaceDialog(
-            tab: tab,
-            canWrite:
-                tab.supportsRowEditing &&
-                session.accessMode != DbAccessMode.read,
-            onReplaceAll: widget.controller.findAndReplaceStaged,
-          ),
-    );
-  }
-
-  Future<String?> _openForeignKeyLookupDialog(TableForeignKeyModel fk) {
-    return showDialog<String>(
-      context: context,
-      builder:
-          (_) => ForeignKeyLookupDialog(
-            fk: fk,
-            onQueryLookup: widget.controller.queryForeignKeyLookup,
-          ),
-    );
-  }
-
-  Future<void> _openExplainDialog({String? overrideSql}) async {
-    await showDialog<void>(
-      context: context,
-      builder:
-          (_) => ExplainPlanDialog(
-            onLoadPlan:
-                () => widget.controller.explainActiveQuery(
-                  overrideSql: overrideSql,
-                ),
-          ),
-    );
-  }
-
-  Future<void> _openColumnStatsDialog(String columnName) async {
-    final tab = widget.controller.activeTab;
-    if (tab == null || !tab.isTableTab) return;
-    await showDialog<void>(
-      context: context,
-      builder:
-          (_) => ColumnStatsDialog(
-            tableName: tab.selectedTable!,
-            columnName: columnName,
-            onLoadStats:
-                () => widget.controller.loadColumnStats(
-                  schema: tab.selectedSchema,
-                  table: tab.selectedTable!,
-                  column: columnName,
-                ),
-          ),
-    );
-  }
-
-  Future<void> _openExportQueryResultDialog() async {
-    final tab = widget.controller.activeTab;
-    if (tab == null || tab.result == null || !tab.result!.isTabular) return;
-    await showDialog<void>(
-      context: context,
-      builder:
-          (_) => ExportQueryResultDialog(
-            title: tab.title,
-            result: tab.result!,
-          ),
-    );
-  }
-
-  Future<void> _openColumnVisibilityDialog() async {
-    final tab = widget.controller.activeTab;
-    final cols = tab?.result?.columns;
-    if (tab == null || cols == null || cols.isEmpty) return;
-    await showDialog<void>(
-      context: context,
-      builder:
-          (_) => ColumnVisibilityDialog(
-            columns: cols,
-            pinnedColumns: tab.pinnedColumns,
-            hiddenColumns: tab.hiddenColumns,
-            onTogglePin: widget.controller.togglePinColumn,
-            onToggleHide: widget.controller.toggleHideColumn,
-            onReset: widget.controller.resetColumnVisibility,
-          ),
-    );
-  }
-
-  Future<void> _openServerMonitorDialog() async {
-    await showDialog<void>(
-      context: context,
-      builder:
-          (_) => ServerMonitorDialog(
-            onLoadMonitor: widget.controller.loadServerMonitor,
-          ),
-    );
-  }
-
-  Future<void> _openDatabaseObjectInspector(SchemaNodeModel node) async {
-    final session = widget.controller.activeSession;
-    if (session == null) return;
-    await showDialog<void>(
-      context: context,
-      builder:
-          (_) => DatabaseObjectInspectorDialog(
-            engine: session.engine,
-            node: node,
-            onRunInspectQuery: widget.controller.runRawNoSqlQuery,
-            onOpenInEditor: (sql) {
-              widget.controller.addNewTab(
-                title: node.name,
-                initialSql: sql,
-              );
-            },
-            onOpenPostgresObjects:
-                session.engine == DbEngineKind.postgres
-                    ? _openPostgresObjectsDialog
-                    : null,
-            canDrop: session.accessMode == DbAccessMode.full,
-            onDropObject: widget.controller.executeDdlStatements,
-          ),
-    );
-  }
-
-  Future<void> _openCreateDatabaseObjectDialog(
-    CreateDatabaseObjectKind kind, {
-    String? initialSchema,
-  }) async {
-    final session = widget.controller.activeSession;
-    if (session == null) return;
-
-    Future<List<({String name, String detail})>> loadAvailableExtensions() async {
-      final query =
-          session.engine == DbEngineKind.postgres
-              ? "SELECT name, COALESCE(default_version || ' — ' || comment, '') AS detail FROM pg_catalog.pg_available_extensions WHERE installed_version IS NULL ORDER BY name LIMIT 40"
-              : "SELECT extension_name AS name, COALESCE(description, '') AS detail FROM duckdb_extensions() WHERE NOT loaded ORDER BY extension_name LIMIT 40";
-      final res = await widget.controller.runRawNoSqlQuery(query);
-      if (!res.isTabular) return const [];
-      return [
-        for (final row in res.rows)
-          if (row.isNotEmpty && !row[0].isNull)
-            (
-              name: row[0].displayText,
-              detail: row.length > 1 && !row[1].isNull ? row[1].displayText : '',
-            ),
-      ];
-    }
-
-    await showDialog<bool>(
-      context: context,
-      builder:
-          (_) => CreateDatabaseObjectDialog(
-            engine: session.engine,
-            kind: kind,
-            availableSchemas: widget.controller.availableSchemas,
-            availableTables:
-                widget.controller.availableTables.map((t) => t.name).toList(),
-            initialSchema: initialSchema,
-            onLoadAvailableExtensions:
-                kind == CreateDatabaseObjectKind.extension
-                    ? loadAvailableExtensions
-                    : null,
-            onExecuteStatements: widget.controller.executeDdlStatements,
-            onOpenInEditor: (sql) {
-              widget.controller.addNewTab(
-                title: 'New ${kind.shortLabel}',
-                initialSql: sql,
-              );
-            },
-          ),
-    );
-  }
 
   TableForeignKeyModel? _foreignKeyForInspector(
     WorkspaceController ctrl,
@@ -773,6 +167,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 autoDowngradeMinutes: autoDowngradeMinutes,
               ),
           onDisconnect: ctrl.disconnect,
+          onEditActiveSession:
+              ctrl.activeProfile != null
+                  ? _openEditActiveConnectionDialog
+                  : null,
           onSelectTable: (node) {
             ctrl.openTable(node);
             if (!isExpanded && _scaffoldKey.currentState?.isDrawerOpen == true) {
@@ -843,6 +241,32 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     message: ctrl.globalError!,
                     isError: true,
                     onDismiss: ctrl.clearStatus,
+                    actionLabel:
+                        ctrl.connectionDropped && ctrl.canReconnect
+                            ? (ctrl.isReconnecting
+                                ? 'Reconnecting...'
+                                : 'Reconnect')
+                            : null,
+                    onAction:
+                        ctrl.connectionDropped &&
+                                ctrl.canReconnect &&
+                                !ctrl.isReconnecting
+                            ? () => ctrl.reconnectActiveSession()
+                            : null,
+                  )
+                else if (ctrl.connectionDropped && ctrl.canReconnect)
+                  _buildNotificationStrip(
+                    c: c,
+                    message:
+                        'Connection to ${ctrl.activeSession?.connectionName ?? 'database'} was interrupted.',
+                    isError: true,
+                    onDismiss: ctrl.clearStatus,
+                    actionLabel:
+                        ctrl.isReconnecting ? 'Reconnecting...' : 'Reconnect',
+                    onAction:
+                        ctrl.isReconnecting
+                            ? null
+                            : () => ctrl.reconnectActiveSession(),
                   )
                 else if (ctrl.statusMessage != null)
                   _buildNotificationStrip(
@@ -1028,16 +452,27 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             ),
           IconButton(
             tooltip:
-                ctrl.themeMode == ThemeMode.light
-                    ? 'Switch to Dark Mode'
-                    : 'Switch to Light Mode',
+                ctrl.themeMode == ThemeMode.dark
+                    ? 'Switch to Light Mode'
+                    : 'Switch to Dark Mode',
             onPressed: ctrl.toggleTheme,
             icon: Icon(
-              ctrl.themeMode == ThemeMode.light
-                  ? Icons.dark_mode_outlined
-                  : Icons.light_mode_outlined,
+              ctrl.themeMode == ThemeMode.dark
+                  ? Icons.light_mode_outlined
+                  : Icons.dark_mode_outlined,
               size: 19,
             ),
+          ),
+          IconButton(
+            key: const Key('workspace_settings_btn'),
+            tooltip: 'Settings',
+            onPressed: () {
+              showDialog<void>(
+                context: context,
+                builder: (_) => SettingsDialog(controller: ctrl),
+              );
+            },
+            icon: const Icon(Icons.settings_outlined, size: 19),
           ),
         ],
       ),
@@ -1049,6 +484,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     required String message,
     required bool isError,
     required VoidCallback onDismiss,
+    String? actionLabel,
+    VoidCallback? onAction,
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -1077,6 +514,20 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               ),
             ),
           ),
+          if (actionLabel != null) ...[
+            const SizedBox(width: 8),
+            FilledButton.tonalIcon(
+              key: const Key('notification_reconnect_btn'),
+              onPressed: onAction,
+              icon: const Icon(Icons.refresh_rounded, size: 15),
+              label: Text(actionLabel),
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                backgroundColor: c.danger,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
           IconButton(
             onPressed: onDismiss,
             icon: const Icon(Icons.close_rounded, size: 16),
@@ -1129,10 +580,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               initiallyCollapsed:
                   AdaptiveLayout.of(context) == ViewportClass.compact &&
                   tab.isTableTab,
+              editorFontSize: ctrl.editorFontSize,
               onChanged: ctrl.updateActiveSql,
               onRun:
                   ({overrideSql}) =>
                       ctrl.runActiveQuery(overrideSql: overrideSql),
+              onCancel: ctrl.cancelActiveQuery,
+              supportsCancel: session.supportsCancel,
               onDryRun:
                   ({overrideSql}) =>
                       ctrl.dryRunActiveQuery(overrideSql: overrideSql),
@@ -1438,685 +892,5 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             );
   }
 
-  Widget _buildConnectedOverview(
-    BuildContext context,
-    DbDeckColors c,
-    WorkspaceController ctrl,
-    ActiveSessionModel session,
-  ) {
-    final tables = ctrl.availableTables;
-    var viewCount = 0;
-    void countViews(List<SchemaNodeModel> nodes) {
-      for (final n in nodes) {
-        if (n.kind == 'view' || n.kind == 'materialized_view') viewCount++;
-        if (n.children.isNotEmpty) countViews(n.children);
-      }
-    }
-
-    countViews(ctrl.schemaTree);
-
-    final modeColor = switch (session.accessMode) {
-      DbAccessMode.read => c.success,
-      DbAccessMode.readWrite => c.warning,
-      DbAccessMode.full => c.danger,
-    };
-    final modeBg = switch (session.accessMode) {
-      DbAccessMode.read => c.successSoft,
-      DbAccessMode.readWrite => c.warningSoft,
-      DbAccessMode.full => c.dangerSoft,
-    };
-
-    return Center(
-      key: const Key('connected_overview_panel'),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(28),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 680),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: c.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: c.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        DbEngineIcon(
-                          engine: session.engine,
-                          size: 44,
-                          showBadge: true,
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                session.connectionName,
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                  color: c.textPrimary,
-                                  letterSpacing: -0.3,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 5),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
-                                children: [
-                                  _overviewChip(
-                                    session.engine.label,
-                                    c.accent,
-                                    c.accentSoft,
-                                  ),
-                                  _overviewChip(
-                                    session.environment.label,
-                                    c.textSecondary,
-                                    c.surfaceSubtle,
-                                  ),
-                                  _overviewChip(
-                                    session.accessMode.label,
-                                    modeColor,
-                                    modeBg,
-                                  ),
-                                  if (session.viaSshTunnel)
-                                    _overviewChip(
-                                      'SSH Tunnel',
-                                      c.success,
-                                      c.successSoft,
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 8,
-                      children: [
-                        _overviewStat(
-                          c,
-                          session.engine == DbEngineKind.redis
-                              ? Icons.vpn_key_outlined
-                              : Icons.table_chart_outlined,
-                          '${tables.length}',
-                          session.engine == DbEngineKind.redis
-                              ? 'Keyspaces'
-                              : (session.engine == DbEngineKind.mongoDb
-                                  ? 'Collections'
-                                  : 'Tables'),
-                        ),
-                        if (session.engine.isSql)
-                          _overviewStat(
-                            c,
-                            Icons.visibility_outlined,
-                            '$viewCount',
-                            'Views',
-                          ),
-                        if (session.engine != DbEngineKind.redis)
-                          _overviewStat(
-                            c,
-                            Icons.folder_outlined,
-                            '${ctrl.availableSchemas.length}',
-                            session.engine == DbEngineKind.mongoDb
-                                ? 'Databases'
-                                : 'Schemas',
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        FilledButton.icon(
-                          key: const Key('overview_new_query_btn'),
-                          onPressed: () => ctrl.addNewTab(initialSql: ''),
-                          icon: const Icon(Icons.code_rounded, size: 17),
-                          label: Text(
-                            session.engine == DbEngineKind.redis
-                                ? 'New Redis Console'
-                                : (session.engine == DbEngineKind.mongoDb
-                                    ? 'New MongoDB Query'
-                                    : 'New SQL Query'),
-                          ),
-                        ),
-                        if (session.engine == DbEngineKind.redis &&
-                            session.accessMode != DbAccessMode.read)
-                          OutlinedButton.icon(
-                            key: const Key('overview_add_redis_key_btn'),
-                            onPressed: _openCreateTableDialog,
-                            icon: const Icon(Icons.vpn_key_outlined, size: 16),
-                            label: const Text('Add Key'),
-                          ),
-                        if (session.engine == DbEngineKind.mongoDb &&
-                            session.accessMode == DbAccessMode.full)
-                          OutlinedButton.icon(
-                            key: const Key('overview_create_collection_btn'),
-                            onPressed: _openCreateTableDialog,
-                            icon: const Icon(
-                              Icons.create_new_folder_outlined,
-                              size: 16,
-                            ),
-                            label: const Text('Create Collection'),
-                          ),
-                        OutlinedButton.icon(
-                          key: const Key('overview_monitor_btn'),
-                          onPressed: _openServerMonitorDialog,
-                          icon: const Icon(
-                            Icons.monitor_heart_outlined,
-                            size: 16,
-                          ),
-                          label: const Text('Server Monitor'),
-                        ),
-                        if (session.engine.isSql) ...[
-                          OutlinedButton.icon(
-                            key: const Key('overview_er_map_btn'),
-                            onPressed: _openErDiagramDialog,
-                            icon: const Icon(Icons.hub_outlined, size: 16),
-                            label: const Text('ER Diagram'),
-                          ),
-                          OutlinedButton.icon(
-                            key: const Key('overview_backup_btn'),
-                            onPressed: _openBackupRestoreDialog,
-                            icon: const Icon(Icons.backup_outlined, size: 16),
-                            label: const Text('Backup'),
-                          ),
-                          if (session.accessMode == DbAccessMode.full)
-                            OutlinedButton.icon(
-                              key: const Key('overview_create_table_btn'),
-                              onPressed: _openCreateTableDialog,
-                              icon: const Icon(
-                                Icons.add_box_outlined,
-                                size: 16,
-                              ),
-                              label: const Text('Create Table'),
-                            ),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              if (tables.isNotEmpty) ...[
-                const SizedBox(height: 18),
-                Text(
-                  session.engine == DbEngineKind.redis
-                      ? 'QUICK OPEN KEYSPACES'
-                      : (session.engine == DbEngineKind.mongoDb
-                          ? 'QUICK OPEN COLLECTIONS'
-                          : 'QUICK OPEN TABLES'),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.6,
-                    color: c.textMuted,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final tbl in tables.take(12))
-                      InkWell(
-                        key: Key('overview_table_${tbl.name}'),
-                        borderRadius: BorderRadius.circular(9),
-                        onTap: () => ctrl.openTable(tbl),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 11,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: c.surface,
-                            borderRadius: BorderRadius.circular(9),
-                            border: Border.all(color: c.border),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.table_chart_outlined,
-                                size: 15,
-                                color: c.accent,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                tbl.name,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: c.textPrimary,
-                                ),
-                              ),
-                              if (tbl.rowCountEstimate != null) ...[
-                                const SizedBox(width: 6),
-                                Text(
-                                  '${tbl.rowCountEstimate}',
-                                  style: TextStyle(
-                                    fontFamily: DbDeckTheme.monoFontFamily,
-                                    fontSize: 11,
-                                    color: c.textMuted,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 16),
-              Text(
-                'Select any table from the left sidebar or start a New SQL Query. No table data is queried automatically on connect so Production & SSH sessions stay fast and safe.',
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.45,
-                  color: c.textMuted,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _overviewChip(String label, Color fg, Color bg) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: fg,
-        ),
-      ),
-    );
-  }
-
-  Widget _overviewStat(
-    DbDeckColors c,
-    IconData icon,
-    String value,
-    String label,
-  ) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: c.surfaceSubtle,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: c.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 15, color: c.textSecondary),
-          const SizedBox(width: 6),
-          Text(
-            value,
-            style: TextStyle(
-              fontFamily: DbDeckTheme.monoFontFamily,
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: c.textPrimary,
-            ),
-          ),
-          const SizedBox(width: 4),
-          Text(label, style: TextStyle(fontSize: 12, color: c.textMuted)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildWelcomeCanvas(
-    BuildContext context,
-    DbDeckColors c,
-    WorkspaceController ctrl,
-  ) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(28),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 680),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const DbDeckLogo(size: 48, borderRadius: 13),
-                  const SizedBox(width: 14),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: c.accentSoft,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      'Tablet-First · Native GPU UI · Rust Core',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: c.accent,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Welcome to DBDeck',
-                style: TextStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.6,
-                  color: c.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Connect to PostgreSQL, MySQL, MariaDB, or SQLite with pure-Rust SSH tunneling, pinned transactions, and a consistent workspace across Android tablets, iPad, and desktop.',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  height: 1.55,
-                  color: c.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 24),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  FilledButton.icon(
-                    onPressed:
-                        ctrl.isConnecting ? null : () => _openConnectionDialog(),
-                    icon: const Icon(Icons.add_link_rounded, size: 18),
-                    label: const Text('New Database Connection'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed:
-                        ctrl.isConnecting ? null : ctrl.connectDemoSqlite,
-                    icon:
-                        ctrl.isConnecting
-                            ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                            : const Icon(Icons.science_outlined, size: 18),
-                    label: const Text('Launch Demo SQLite Workspace'),
-                  ),
-                ],
-              ),
-              if (ctrl.savedProfiles.isNotEmpty) ...[
-                const SizedBox(height: 28),
-                Text(
-                  'SAVED CONNECTIONS (1-TAP RECONNECT)',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.6,
-                    color: c.textMuted,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    for (final profile in ctrl.savedProfiles)
-                      InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap:
-                            ctrl.isConnecting
-                                ? null
-                                : () => ctrl.connectProfile(profile),
-                        child: Container(
-                          width: 215,
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: c.surface,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: c.border),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  DbEngineIcon(
-                                    engine: profile.engine,
-                                    size: 24,
-                                    showBadge: true,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      profile.name,
-                                      style: TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: c.textPrimary,
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Edit connection',
-                                    visualDensity: VisualDensity.compact,
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(
-                                      minWidth: 28,
-                                      minHeight: 28,
-                                    ),
-                                    icon: Icon(
-                                      Icons.edit_outlined,
-                                      size: 16,
-                                      color: c.textSecondary,
-                                    ),
-                                    onPressed:
-                                        () => _openConnectionDialog(
-                                          initial: profile,
-                                        ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${profile.engine.label} · ${profile.host ?? profile.filePath ?? ":memory:"}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: c.textSecondary,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: switch (profile.accessMode) {
-                                        DbAccessMode.read => c.successSoft,
-                                        DbAccessMode.readWrite => c.warningSoft,
-                                        DbAccessMode.full => c.dangerSoft,
-                                      },
-                                      borderRadius: BorderRadius.circular(5),
-                                    ),
-                                    child: Text(
-                                      profile.accessMode.badge,
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: switch (profile.accessMode) {
-                                          DbAccessMode.read => c.success,
-                                          DbAccessMode.readWrite => c.warning,
-                                          DbAccessMode.full => c.danger,
-                                        },
-                                      ),
-                                    ),
-                                  ),
-                                  if (profile.hasStoredCredentials)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: c.successSoft,
-                                        borderRadius: BorderRadius.circular(5),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.lock_outline_rounded,
-                                            size: 11,
-                                            color: c.success,
-                                          ),
-                                          const SizedBox(width: 3),
-                                          Text(
-                                            'Vault Saved',
-                                            style: TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: c.success,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  if (profile.sshTunnel != null)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: c.accentSoft,
-                                        borderRadius: BorderRadius.circular(5),
-                                      ),
-                                      child: Text(
-                                        'SSH',
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: c.accent,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 28),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  _FeatureCard(
-                    icon: Icons.extension_outlined,
-                    title: 'Modular Drivers',
-                    subtitle: 'Postgres, MySQL, MariaDB, SQLite — ready for MongoDB & Redis.',
-                  ),
-                  _FeatureCard(
-                    icon: Icons.shield_outlined,
-                    title: 'Pure-Rust SSH Tunnel',
-                    subtitle: 'Password or PEM private key with keepalive & host fingerprint.',
-                  ),
-                  _FeatureCard(
-                    icon: Icons.lock_clock_outlined,
-                    title: 'Pinned Transactions',
-                    subtitle: 'Dedicated session per tab with Savepoints, Commit & Rollback.',
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
-class _FeatureCard extends StatelessWidget {
-  const _FeatureCard({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.deckColors;
-    return Container(
-      width: 210,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: c.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 20, color: c.accent),
-          const SizedBox(height: 10),
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: c.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.45,
-              color: c.textSecondary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
